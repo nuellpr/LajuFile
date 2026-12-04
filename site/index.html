@@ -382,6 +382,20 @@
       overflow-x: auto;
     }
 
+    .os-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.55rem;
+    }
+
+    .os-actions .btn {
+      padding: 0.55rem 0.85rem;
+      font-size: 0.84rem;
+      border-radius: 8px;
+      flex: 1 1 auto;
+      justify-content: center;
+    }
+
     footer {
       border-top: 1px solid var(--border);
       padding: 2.2rem 0 3rem;
@@ -542,6 +556,10 @@
             <h3>Windows</h3>
             <p class="hero-sub" style="font-size:0.9rem;margin-bottom:0.8rem;" data-i18n="os_win">Pasang lewat Microsoft Store (pembaruan otomatis) atau installer .exe mandiri.</p>
           </div>
+          <div class="os-actions">
+            <a class="btn btn-primary" href="https://apps.microsoft.com/detail/9PNDLFXC28QP" target="_blank" rel="noopener">Microsoft Store</a>
+            <a class="btn btn-secondary" href="https://github.com/nuellpr/LajuFile/releases/download/v2.0.3/LajuFile-v2.0.3-windows-x64-setup.exe" download>Setup .exe (x64)</a>
+          </div>
           <code>LajuFile-v2.0.3-windows-x64-setup.exe</code>
         </div>
         <div class="os-card">
@@ -549,12 +567,20 @@
             <h3>macOS</h3>
             <p class="hero-sub" style="font-size:0.9rem;margin-bottom:0.8rem;" data-i18n="os_mac">Tersedia paket .dmg untuk Apple Silicon (arm64) dan Intel (x64).</p>
           </div>
+          <div class="os-actions">
+            <a class="btn btn-primary" href="https://github.com/nuellpr/LajuFile/releases/download/v2.0.3/LajuFile-v2.0.3-macos-arm64-setup.dmg" download>Apple Silicon (.dmg)</a>
+            <a class="btn btn-secondary" href="https://github.com/nuellpr/LajuFile/releases/download/v2.0.3/LajuFile-v2.0.3-macos-x64-setup.dmg" download>Intel x64 (.dmg)</a>
+          </div>
           <code>LajuFile-v2.0.3-macos-arm64-setup.dmg</code>
         </div>
         <div class="os-card">
           <div>
             <h3>Linux</h3>
             <p class="hero-sub" style="font-size:0.9rem;margin-bottom:0.8rem;" data-i18n="os_lin">Installer mandiri .run untuk x64 dan arm64 dengan launcher .desktop.</p>
+          </div>
+          <div class="os-actions">
+            <a class="btn btn-primary" href="https://github.com/nuellpr/LajuFile/releases/download/v2.0.3/LajuFile-v2.0.3-linux-x64-setup.run" download>Linux x64 (.run)</a>
+            <a class="btn btn-secondary" href="https://github.com/nuellpr/LajuFile/releases/download/v2.0.3/LajuFile-v2.0.3-linux-arm64-setup.run" download>Linux arm64 (.run)</a>
           </div>
           <code>./LajuFile-v2.0.3-linux-x64-setup.run</code>
         </div>
