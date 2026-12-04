@@ -415,6 +415,16 @@ pub fn update_dialog(
                                 .color(sp.muted),
                         );
                     }
+                    if crate::updater::is_msix_packaged() {
+                        ui.add_space(6.0);
+                        ui.label(
+                            RichText::new(
+                                "This Microsoft Store installation is updated through Microsoft Store.",
+                            )
+                            .size(11.5)
+                            .color(sp.muted),
+                        );
+                    }
                     if !info.notes.trim().is_empty() {
                         ui.add_space(8.0);
                         settings_card(ui, &sp, |ui| {
@@ -485,7 +495,15 @@ pub fn update_dialog(
                     }
                     if let UpdateUiState::Available(info) = state {
                         ui.add_space(8.0);
-                        if let (Some(url), Some(name)) = (&info.asset_url, &info.asset_name) {
+                        if crate::updater::is_msix_packaged() {
+                            if figma_button(ui, "Open Store", 112.0, 30.0, true, &sp) {
+                                ctx.open_url(egui::OpenUrl::new_tab(
+                                    crate::updater::MICROSOFT_STORE_URL,
+                                ));
+                            }
+                        } else if let (Some(url), Some(name)) =
+                            (&info.asset_url, &info.asset_name)
+                        {
                             if figma_button(ui, "Update now", 112.0, 30.0, true, &sp) {
                                 action = Some(Action::StartSelfUpdate {
                                     url: url.clone(),

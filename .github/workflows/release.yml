@@ -72,11 +72,13 @@ jobs:
             if ($pfx -and (Test-Path $pfx)) { Remove-Item -Force $pfx -ErrorAction SilentlyContinue }
           }
           & "./extension/package.ps1"
+          & "./installer/build-msix.ps1" -SkipBuild
       - uses: actions/upload-artifact@v4
         with:
           name: windows-installer
           path: |
             dist/LajuFile-${{ github.ref_name }}-windows-x64-setup.exe
+            dist/LajuFile-*-x64.msix
             dist/lajufile-extension-chromium.zip
             dist/lajufile-extension-firefox.zip
           if-no-files-found: error

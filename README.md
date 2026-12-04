@@ -7,8 +7,9 @@
 **Manajer unduhan multi-koneksi berkecepatan tinggi, ringan, aman, dan modern untuk Windows, macOS & Linux.**  
 *Fast, lightweight, secure, multi-connection download manager built with Rust.*
 
-[![Version](https://img.shields.io/badge/version-v2.0.1-3B82F6?style=flat-square)](#)
-[![Edge Add-ons](https://img.shields.io/badge/Microsoft%20Edge-Add--ons%20v2.0.1-0078D7?style=flat-square)](https://microsoftedge.microsoft.com/addons/detail/lajufile-capture/ohmgghfohddiikbgiaocmpckjggccime)
+[![Version](https://img.shields.io/badge/version-v2.0.3-3B82F6?style=flat-square)](#)
+[![Microsoft Store](https://img.shields.io/badge/Microsoft%20Store-Get%20it-0078D4?style=flat-square)](https://apps.microsoft.com/detail/9PNDLFXC28QP)
+[![Edge Add-ons](https://img.shields.io/badge/Microsoft%20Edge-Add--ons%20v2.0.3-0078D7?style=flat-square)](https://microsoftedge.microsoft.com/addons/detail/lajufile-capture/ohmgghfohddiikbgiaocmpckjggccime)
 [![Rust](https://img.shields.io/badge/Rust-2024%20%2F%20MSRV%201.85-orange?style=flat-square)](https://www.rust-lang.org/)
 [![License](https://img.shields.io/badge/license-MIT-10B981?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-6366F1?style=flat-square)](#instalasi--pembaruan-windows-macos--linux)
@@ -39,9 +40,9 @@
 
 Unduh installer sesuai sistem operasi & arsitektur dari halaman [Releases](../../releases):
 
-- **Windows:** Jalankan **`LajuFile-v2.0.1-windows-x64-setup.exe`**, setujui lisensi, lalu klik **Install** (memasang ke `%LOCALAPPDATA%\Programs\LajuFile`, membuat pintasan Desktop/Start Menu, dan mendaftarkan **Add/Remove Programs** + `uninstall.exe`).
-- **macOS:** Buka **`LajuFile-v2.0.1-macos-arm64-setup.dmg`** (atau build `x64` sesuai Mac Anda) dan jalankan **`LajuFile Setup.app`**, yang memasang bundle **`LajuFile.app`** ke `~/Applications/LajuFile.app` lengkap dengan `extension/` dan `uninstall`.
-- **Linux:** Jalankan **`chmod +x LajuFile-v2.0.1-linux-x64-setup.run && ./LajuFile-v2.0.1-linux-x64-setup.run`** (tersedia pula varian `arm64` di rilis ARM), memasang ke `~/.local/share/lajufile`, membuat launcher `.desktop`, dan symlink `~/.local/bin/lajufile`.
+- **Windows:** Pasang langsung dari [Microsoft Store](https://apps.microsoft.com/detail/9PNDLFXC28QP) (pembaruan otomatis lewat Store), atau jalankan **`LajuFile-v2.0.3-windows-x64-setup.exe`** dari [Releases](../../releases), setujui lisensi, lalu klik **Install** (memasang ke `%LOCALAPPDATA%\Programs\LajuFile`, membuat pintasan Desktop/Start Menu, dan mendaftarkan **Add/Remove Programs** + `uninstall.exe`).
+- **macOS:** Buka **`LajuFile-v2.0.3-macos-arm64-setup.dmg`** (atau build `x64` sesuai Mac Anda) dan jalankan **`LajuFile Setup.app`**, yang memasang bundle **`LajuFile.app`** ke `~/Applications/LajuFile.app` lengkap dengan `extension/` dan `uninstall`.
+- **Linux:** Jalankan **`chmod +x LajuFile-v2.0.3-linux-x64-setup.run && ./LajuFile-v2.0.3-linux-x64-setup.run`** (tersedia pula varian `arm64` di rilis ARM), memasang ke `~/.local/share/lajufile`, membuat launcher `.desktop`, dan symlink `~/.local/bin/lajufile`.
 
 **Memperbarui versi terpasang:**
 - **Langsung dari aplikasi (`v1.0.1+`):** Buka **Bantuan -> Periksa pembaruan...** (`Help -> Check for updates...`), lalu klik **Update now** — LajuFile mengunduh installer resmi sesuai arsitektur CPU dari GitHub Releases, memverifikasi `SHA256SUMS.txt`, memasangnya otomatis, dan memulai ulang aplikasi tanpa menghapus daftar unduhan atau pengaturan.
@@ -67,7 +68,7 @@ node --test crates/lajufile-app/tests/extension_sender.mjs
 # Jalankan aplikasi desktop langsung
 cargo run -p lajufile-app --bin lajufile
 
-# Bangun Windows Setup Installer (.exe) -> dist/LajuFile-v2.0.1-Windows-x64-Setup.exe
+# Bangun Windows Setup Installer (.exe) -> dist/LajuFile-v2.0.3-Windows-x64-Setup.exe
 powershell -ExecutionPolicy Bypass -File installer/build-installer.ps1
 ```
 
@@ -104,7 +105,7 @@ chmod +x installer/build-unix-installer.sh
 - **Batch Smart Grabber:** Expand numeric wildcard patterns (`file_*.zip`), import `.txt` link lists safely, or extract links from public web pages with per-hop SSRF DNS validation and IP pinning.
 - **Video & Audio Integration:** Auto-installs `yt-dlp`, `deno`, and `ffmpeg` over HTTPS-only `reqwest` with mandatory **SHA-256** verification across Windows, macOS, and Linux; forwards app proxy and rate limits to `yt-dlp`, preserves pause state, supports H.264/AAC MP4 merging, M4A audio-only extraction, subtitles, and chapters.
 - **86-Language Catalog & RTL:** OS display language auto-detection, accurate *Built-in* vs *TSV / EN* catalog indicators, runtime `.tsv` override support, locale number formatting, and RTL layout mirroring.
-- **Cross-Platform Native Installers (`.exe`, `.dmg`, `.run`):** Self-contained setup wizard with SHA-256 integrity checks, macOS `.app` bundle sidecar payload compatible with strict `codesign`, non-recursive uninstaller protecting unrelated user files, architecture-aware in-app updater (`x64`/`arm64`), Unix single-instance `flock` + sleep inhibition, and low-RAM on-demand script font loading (`v1.0.8`).
+- **Microsoft Store & Cross-Platform Native Installers (`.exe`, `.dmg`, `.run`):** Available on the [Microsoft Store](https://apps.microsoft.com/detail/9PNDLFXC28QP) for Windows, alongside self-contained setup wizards with SHA-256 integrity checks, macOS `.app` bundle sidecar payload compatible with strict `codesign`, non-recursive uninstaller protecting unrelated user files, architecture-aware in-app updater (`x64`/`arm64`), Unix single-instance `flock` + sleep inhibition, and low-RAM on-demand script font loading (`v1.0.8`).
 
 ---
 

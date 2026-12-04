@@ -14,6 +14,28 @@ use crate::installer::APP_BIN;
 
 pub const GITHUB_LATEST_API: &str = "https://api.github.com/repos/nuellpr/LajuFile/releases/latest";
 pub const GITHUB_RELEASES_PAGE: &str = "https://github.com/nuellpr/LajuFile/releases";
+pub const MICROSOFT_STORE_URL: &str = "ms-windows-store://pdp/?ProductId=9PNDLFXC28QP";
+
+fn is_msix_exe_path(exe_path: &Path) -> bool {
+    let has_manifest = exe_path
+        .parent()
+        .is_some_and(|dir| dir.join("AppxManifest.xml").is_file());
+    let in_windows_apps = exe_path
+        .to_string_lossy()
+        .to_ascii_lowercase()
+        .contains("\\windowsapps\\");
+    has_manifest || in_windows_apps
+}
+
+/// Returns `true` when running from a Windows MSIX / Microsoft Store package.
+pub fn is_msix_packaged() -> bool {
+    if !cfg!(windows) {
+        return false;
+    }
+    std::env::current_exe()
+        .ok()
+        .is_some_and(|p| is_msix_exe_path(&p))
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ReleaseAsset {
@@ -425,6 +447,12 @@ async fn download_installer(
 /// Launches the downloaded installer and returns `true` when LajuFile should exit
 /// so the silent upgrader can overwrite the running executable cleanly.
 pub fn launch_installer_and_update(installer_path: &Path) -> Result<bool, String> {
+    if is_msix_packaged() {
+        return Err(
+            "Updates for Microsoft Store installations are managed by Microsoft Store.".to_string(),
+        );
+    }
+
     #[cfg(target_os = "macos")]
     {
         std::process::Command::new("open")
@@ -641,5 +669,20 @@ cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  other.dmg
             ))
             .unwrap_err();
         assert!(err.contains("SHA256SUMS.txt"), "unexpected err: {err}");
+    }
+
+    #[test]
+    fn msix_exe_detection_matches_store_package_layout() {
+        let dir = tempfile::tempdir().unwrap();
+        let standalone = dir.path().join("lajufile.exe");
+        fs::write(&standalone, b"stub").unwrap();
+        assert!(!is_msix_exe_path(&standalone));
+
+        assert!(is_msix_exe_path(Path::new(
+            r"C:\Program Files\WindowsApps\ImanuelWallep.LajuFile_2.0.3.0_x64__abc\lajufile.exe"
+        )));
+
+        fs::write(dir.path().join("AppxManifest.xml"), b"<Package/>").unwrap();
+        assert!(is_msix_exe_path(&standalone));
     }
 }
