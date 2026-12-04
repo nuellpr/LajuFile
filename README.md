@@ -8,13 +8,14 @@
 *Fast, lightweight, secure, multi-connection download manager built with Rust.*
 
 [![Version](https://img.shields.io/badge/version-v2.0.3-3B82F6?style=flat-square)](#)
+[![Website](https://img.shields.io/badge/website-lajufile.web.id-0EA5E9?style=flat-square)](https://lajufile.web.id)
 [![Microsoft Store](https://img.shields.io/badge/Microsoft%20Store-Get%20it-0078D4?style=flat-square)](https://apps.microsoft.com/detail/9PNDLFXC28QP)
 [![Edge Add-ons](https://img.shields.io/badge/Microsoft%20Edge-Add--ons%20v2.0.3-0078D7?style=flat-square)](https://microsoftedge.microsoft.com/addons/detail/lajufile-capture/ohmgghfohddiikbgiaocmpckjggccime)
 [![Rust](https://img.shields.io/badge/Rust-2024%20%2F%20MSRV%201.85-orange?style=flat-square)](https://www.rust-lang.org/)
 [![License](https://img.shields.io/badge/license-MIT-10B981?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-6366F1?style=flat-square)](#instalasi--pembaruan-windows-macos--linux)
 
-[🇮🇩 Bahasa Indonesia](#-bahasa-indonesia) · [🇬🇧 English](#-english) · [🔒 Security](SECURITY.md) · [📋 Changelog](CHANGELOG.md) · [🛡️ Privacy](PRIVACY.md) · [📜 Lisensi](LICENSE)
+[🌐 Website](https://lajufile.web.id) · [🇮🇩 Bahasa Indonesia](#-bahasa-indonesia) · [🇬🇧 English](#-english) · [🔒 Security](SECURITY.md) · [📋 Changelog](CHANGELOG.md) · [🛡️ Privacy](PRIVACY.md) · [📜 Lisensi](LICENSE)
 
 </div>
 

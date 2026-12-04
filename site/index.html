@@ -1,0 +1,705 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LajuFile — Fast Multi-Connection Download Manager</title>
+  <meta name="description" content="LajuFile is a fast, lightweight, secure, multi-connection download manager built with Rust for Windows, macOS, and Linux. Up to 32 parallel segments, browser extension, and yt-dlp + ffmpeg integration." />
+  <link rel="icon" type="image/png" href="assets/icon-128.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Syne:wght@700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #080b11;
+      --surface: #0f1520;
+      --surface-2: #141c2b;
+      --border: rgba(148, 163, 184, 0.14);
+      --border-strong: rgba(56, 189, 248, 0.35);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --cyan: #38bdf8;
+      --green: #10b981;
+      --amber: #f59e0b;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+      background:
+        radial-gradient(900px 500px at 15% -10%, rgba(37, 99, 235, 0.18), transparent 60%),
+        radial-gradient(700px 420px at 88% 8%, rgba(56, 189, 248, 0.12), transparent 55%),
+        var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .grid-bg {
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(148, 163, 184, 0.035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(148, 163, 184, 0.035) 1px, transparent 1px);
+      background-size: 48px 48px;
+      pointer-events: none;
+      z-index: -1;
+    }
+
+    .container {
+      width: min(1140px, calc(100% - 2.5rem));
+      margin: 0 auto;
+    }
+
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      backdrop-filter: blur(14px);
+      background: rgba(8, 11, 17, 0.78);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 68px;
+      gap: 1rem;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      text-decoration: none;
+      color: var(--text);
+    }
+
+    .brand img {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+    }
+
+    .brand-name {
+      font-family: 'Syne', sans-serif;
+      font-weight: 800;
+      font-size: 1.2rem;
+      letter-spacing: -0.02em;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 1.5rem;
+    }
+
+    .nav-links a {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.9rem;
+      font-weight: 500;
+      transition: color 0.18s ease;
+    }
+
+    .nav-links a:hover { color: var(--text); }
+
+    .lang-btn {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.78rem;
+      color: var(--cyan);
+      background: rgba(56, 189, 248, 0.09);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      padding: 0.36rem 0.7rem;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: background 0.18s ease;
+    }
+
+    .lang-btn:hover { background: rgba(56, 189, 248, 0.18); }
+
+    /* Hero */
+    .hero {
+      padding: 4.5rem 0 3.5rem;
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 2.5rem;
+      align-items: center;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.78rem;
+      color: var(--green);
+      background: rgba(16, 185, 129, 0.1);
+      border: 1px solid rgba(16, 185, 129, 0.28);
+      padding: 0.32rem 0.75rem;
+      border-radius: 999px;
+      margin-bottom: 1.25rem;
+    }
+
+    .pill-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 10px var(--green);
+    }
+
+    h1 {
+      font-family: 'Syne', sans-serif;
+      font-size: clamp(2.35rem, 4.4vw, 3.6rem);
+      line-height: 1.06;
+      letter-spacing: -0.03em;
+      margin-bottom: 1.2rem;
+    }
+
+    h1 .accent {
+      background: linear-gradient(120deg, #60a5fa, #38bdf8, #34d399);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .hero-sub {
+      color: var(--muted);
+      font-size: 1.06rem;
+      max-width: 56ch;
+      margin-bottom: 1.85rem;
+    }
+
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.8rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.55rem;
+      padding: 0.78rem 1.25rem;
+      border-radius: 10px;
+      font-weight: 600;
+      font-size: 0.94rem;
+      text-decoration: none;
+      transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+    }
+
+    .btn:hover { transform: translateY(-1px); }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #2563eb, #0284c7);
+      color: #fff;
+      border: 1px solid rgba(96, 165, 250, 0.45);
+      box-shadow: 0 10px 28px rgba(37, 99, 235, 0.28);
+    }
+
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .btn-secondary:hover { border-color: var(--border-strong); }
+
+    .meta-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1.25rem;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    /* Segment Engine Card */
+    .engine-card {
+      background: linear-gradient(180deg, rgba(20, 28, 43, 0.92), rgba(12, 17, 27, 0.96));
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 1.35rem;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    }
+
+    .engine-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1rem;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.78rem;
+    }
+
+    .engine-file {
+      color: var(--text);
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 65%;
+    }
+
+    .engine-badge {
+      color: var(--cyan);
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      padding: 0.2rem 0.5rem;
+      border-radius: 6px;
+    }
+
+    .seg-grid {
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      gap: 6px;
+      margin-bottom: 1.1rem;
+    }
+
+    .seg {
+      height: 18px;
+      border-radius: 4px;
+      background: rgba(148, 163, 184, 0.12);
+      overflow: hidden;
+      position: relative;
+    }
+
+    .seg-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #2563eb, #38bdf8);
+      transition: width 0.25s linear;
+    }
+
+    .seg-fill.done {
+      background: linear-gradient(90deg, #059669, #10b981);
+    }
+
+    .engine-stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0.75rem;
+      padding-top: 0.9rem;
+      border-top: 1px solid var(--border);
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .stat-label { font-size: 0.7rem; color: var(--muted); text-transform: uppercase; }
+    .stat-val { font-size: 0.95rem; font-weight: 600; color: var(--text); margin-top: 0.15rem; }
+
+    /* Sections */
+    section { padding: 3.5rem 0; }
+
+    .section-head {
+      margin-bottom: 2rem;
+    }
+
+    .section-tag {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.78rem;
+      color: var(--cyan);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-bottom: 0.45rem;
+    }
+
+    h2 {
+      font-family: 'Syne', sans-serif;
+      font-size: clamp(1.65rem, 2.8vw, 2.25rem);
+      letter-spacing: -0.02em;
+    }
+
+    .features {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1.1rem;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.35rem;
+      transition: border-color 0.2s ease, transform 0.2s ease;
+    }
+
+    .card:hover {
+      border-color: var(--border-strong);
+      transform: translateY(-2px);
+    }
+
+    .card-kicker {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.74rem;
+      color: var(--cyan);
+      margin-bottom: 0.55rem;
+    }
+
+    .card h3 {
+      font-size: 1.05rem;
+      font-weight: 700;
+      margin-bottom: 0.5rem;
+    }
+
+    .card p {
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    /* Install matrix */
+    .install-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1.1rem;
+    }
+
+    .os-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.35rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+
+    .os-card code {
+      display: block;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.78rem;
+      background: #090d14;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.65rem 0.75rem;
+      color: #cbd5e1;
+      overflow-x: auto;
+    }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 2.2rem 0 3rem;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+
+    .foot-inner {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+    }
+
+    .foot-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1.25rem;
+    }
+
+    .foot-links a {
+      color: var(--muted);
+      text-decoration: none;
+    }
+
+    .foot-links a:hover { color: var(--text); }
+
+    @media (max-width: 920px) {
+      .hero { grid-template-columns: 1fr; padding-top: 3rem; }
+      .features, .install-grid { grid-template-columns: 1fr; }
+      .nav-links a.hide-sm { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="grid-bg"></div>
+
+  <header>
+    <div class="container nav">
+      <a class="brand" href="/">
+        <img src="assets/icon-128.png" alt="LajuFile logo" />
+        <span class="brand-name">LajuFile</span>
+      </a>
+      <nav class="nav-links">
+        <a class="hide-sm" href="#features" data-i18n="nav_features">Fitur</a>
+        <a class="hide-sm" href="#download" data-i18n="nav_download">Unduh</a>
+        <a href="privacy.html" data-i18n="nav_privacy">Privasi</a>
+        <a href="https://github.com/nuellpr/LajuFile" target="_blank" rel="noopener">GitHub</a>
+        <button class="lang-btn" id="langToggle" type="button">EN</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div>
+        <div class="pill">
+          <span class="pill-dot"></span>
+          <span data-i18n="hero_pill">v2.0.3 · Tersedia di Microsoft Store</span>
+        </div>
+        <h1>
+          <span data-i18n="hero_h1_1">Unduh hingga</span>
+          <span class="accent" data-i18n="hero_h1_2">32 segmen paralel</span>
+          <span data-i18n="hero_h1_3">tanpa bloat.</span>
+        </h1>
+        <p class="hero-sub" data-i18n="hero_sub">
+          Manajer unduhan desktop berbasis Rust untuk Windows, macOS, dan Linux. Ringan, aman, terintegrasi dengan ekstensi browser serta yt-dlp + ffmpeg.
+        </p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="https://apps.microsoft.com/detail/9PNDLFXC28QP" target="_blank" rel="noopener" data-i18n="cta_store">
+            Unduh di Microsoft Store
+          </a>
+          <a class="btn btn-secondary" href="https://github.com/nuellpr/LajuFile/releases/latest" target="_blank" rel="noopener" data-i18n="cta_github">
+            GitHub Releases (Win / Mac / Linux)
+          </a>
+          <a class="btn btn-secondary" href="https://microsoftedge.microsoft.com/addons/detail/lajufile-capture/ohmgghfohddiikbgiaocmpckjggccime" target="_blank" rel="noopener">
+            Edge Add-ons
+          </a>
+        </div>
+        <div class="meta-strip">
+          <span>Rust 2024 · SQLite WAL</span>
+          <span>MIT License</span>
+          <span data-i18n="meta_lang">86 Bahasa + RTL</span>
+        </div>
+      </div>
+
+      <div class="engine-card" aria-label="32-segment engine simulation">
+        <div class="engine-head">
+          <span class="engine-file">LajuFile-v2.0.3-windows-x64.iso</span>
+          <span class="engine-badge">32 CONNECTIONS</span>
+        </div>
+        <div class="seg-grid" id="segGrid"></div>
+        <div class="engine-stats">
+          <div>
+            <div class="stat-label" data-i18n="stat_speed">Kecepatan</div>
+            <div class="stat-val" id="simSpeed">42.8 MB/s</div>
+          </div>
+          <div>
+            <div class="stat-label" data-i18n="stat_progress">Progres</div>
+            <div class="stat-val" id="simPct">0%</div>
+          </div>
+          <div>
+            <div class="stat-label" data-i18n="stat_verify">Integritas</div>
+            <div class="stat-val" id="simVerify">SHA-256</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features">
+      <div class="section-head">
+        <div class="section-tag" data-i18n="sec_feat_tag">Arsitektur &amp; Kemampuan</div>
+        <h2 data-i18n="sec_feat_title">Dibangun untuk kecepatan dan kontrol penuh</h2>
+      </div>
+      <div class="features">
+        <article class="card">
+          <div class="card-kicker">01 // HTTP ENGINE</div>
+          <h3 data-i18n="f1_t">32 Segmen &amp; Work Stealing</h3>
+          <p data-i18n="f1_d">Membelah file secara adaptif dengan Range probing, If-Range fallback, resume otomatis, Category Folders, dan verifikasi SHA-256 bawaan.</p>
+        </article>
+        <article class="card">
+          <div class="card-kicker">02 // BROWSER CAPTURE</div>
+          <h3 data-i18n="f2_t">Ekstensi + Quick-Pair Lokal</h3>
+          <p data-i18n="f2_d">Terhubung aman lewat 127.0.0.1 dengan token 64-hex. Tersedia di Edge Add-ons plus paket Chrome, Brave, Opera, Vivaldi, dan Firefox.</p>
+        </article>
+        <article class="card">
+          <div class="card-kicker">03 // SMART SOURCES</div>
+          <h3 data-i18n="f3_t">GitHub, HuggingFace &amp; Civitai</h3>
+          <p data-i18n="f3_d">Deteksi otomatis halaman rilis GitHub, model HuggingFace, Civitai, hingga Batch Smart Grabber dengan validasi SSRF DNS pinning.</p>
+        </article>
+        <article class="card">
+          <div class="card-kicker">04 // MEDIA &amp; VIDEO</div>
+          <h3 data-i18n="f4_t">yt-dlp + ffmpeg Terintegrasi</h3>
+          <p data-i18n="f4_d">Unduh MP4 H.264, audio M4A/MP3, subtitle, chapter, dan pemotongan clip dengan instalasi tool terverifikasi SHA-256.</p>
+        </article>
+        <article class="card">
+          <div class="card-kicker">05 // SECURITY</div>
+          <h3 data-i18n="f5_t">Defense-in-Depth</h3>
+          <p data-i18n="f5_d">Cookie terenkripsi DPAPI/HMAC, auto-scan Windows Defender, VirusTotal lookup opsional, dan auto-extract anti-zip-bomb.</p>
+        </article>
+        <article class="card">
+          <div class="card-kicker">06 // NATIVE &amp; CLI</div>
+          <h3 data-i18n="f6_t">Ringan, Auto-Throttle &amp; CLI</h3>
+          <p data-i18n="f6_d">Mode auto-throttle saat gaming/meeting, floating mini widget, 86 bahasa, serta CLI ringan: lajufile add &amp; lajufile status.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="download">
+      <div class="section-head">
+        <div class="section-tag" data-i18n="sec_dl_tag">Instalasi Lintas Platform</div>
+        <h2 data-i18n="sec_dl_title">Pilih sistem operasi Anda</h2>
+      </div>
+      <div class="install-grid">
+        <div class="os-card">
+          <div>
+            <h3>Windows</h3>
+            <p class="hero-sub" style="font-size:0.9rem;margin-bottom:0.8rem;" data-i18n="os_win">Pasang lewat Microsoft Store (pembaruan otomatis) atau installer .exe mandiri.</p>
+          </div>
+          <code>LajuFile-v2.0.3-windows-x64-setup.exe</code>
+        </div>
+        <div class="os-card">
+          <div>
+            <h3>macOS</h3>
+            <p class="hero-sub" style="font-size:0.9rem;margin-bottom:0.8rem;" data-i18n="os_mac">Tersedia paket .dmg untuk Apple Silicon (arm64) dan Intel (x64).</p>
+          </div>
+          <code>LajuFile-v2.0.3-macos-arm64-setup.dmg</code>
+        </div>
+        <div class="os-card">
+          <div>
+            <h3>Linux</h3>
+            <p class="hero-sub" style="font-size:0.9rem;margin-bottom:0.8rem;" data-i18n="os_lin">Installer mandiri .run untuk x64 dan arm64 dengan launcher .desktop.</p>
+          </div>
+          <code>./LajuFile-v2.0.3-linux-x64-setup.run</code>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container foot-inner">
+      <span>© 2026 LajuFile · Nuel Wallep · MIT License</span>
+      <div class="foot-links">
+        <a href="https://apps.microsoft.com/detail/9PNDLFXC28QP" target="_blank" rel="noopener">Microsoft Store</a>
+        <a href="https://microsoftedge.microsoft.com/addons/detail/lajufile-capture/ohmgghfohddiikbgiaocmpckjggccime" target="_blank" rel="noopener">Edge Add-ons</a>
+        <a href="https://github.com/nuellpr/LajuFile" target="_blank" rel="noopener">GitHub</a>
+        <a href="privacy.html" data-i18n="nav_privacy">Privasi</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    // Segment visualizer
+    const grid = document.getElementById('segGrid');
+    const fills = [];
+    for (let i = 0; i < 32; i++) {
+      const seg = document.createElement('div');
+      seg.className = 'seg';
+      const fill = document.createElement('div');
+      fill.className = 'seg-fill';
+      seg.appendChild(fill);
+      grid.appendChild(seg);
+      fills.push({ el: fill, pct: Math.random() * 18, speed: 1.1 + Math.random() * 1.9 });
+    }
+
+    const simPct = document.getElementById('simPct');
+    const simSpeed = document.getElementById('simSpeed');
+    setInterval(() => {
+      let sum = 0;
+      for (const s of fills) {
+        s.pct = Math.min(100, s.pct + s.speed);
+        s.el.style.width = s.pct.toFixed(0) + '%';
+        if (s.pct >= 100) s.el.classList.add('done');
+        sum += s.pct;
+      }
+      const avg = sum / fills.length;
+      simPct.textContent = avg.toFixed(0) + '%';
+      simSpeed.textContent = avg >= 100 ? 'Done' : (38 + Math.random() * 9).toFixed(1) + ' MB/s';
+      if (avg >= 100) {
+        setTimeout(() => {
+          for (const s of fills) {
+            s.pct = Math.random() * 12;
+            s.el.classList.remove('done');
+          }
+        }, 1200);
+      }
+    }, 140);
+
+    // Bilingual toggle
+    const dict = {
+      id: {
+        nav_features: 'Fitur',
+        nav_download: 'Unduh',
+        nav_privacy: 'Privasi',
+        hero_pill: 'v2.0.3 · Tersedia di Microsoft Store',
+        hero_h1_1: 'Unduh hingga',
+        hero_h1_2: '32 segmen paralel',
+        hero_h1_3: 'tanpa bloat.',
+        hero_sub: 'Manajer unduhan desktop berbasis Rust untuk Windows, macOS, dan Linux. Ringan, aman, terintegrasi dengan ekstensi browser serta yt-dlp + ffmpeg.',
+        cta_store: 'Unduh di Microsoft Store',
+        cta_github: 'GitHub Releases (Win / Mac / Linux)',
+        meta_lang: '86 Bahasa + RTL',
+        stat_speed: 'Kecepatan',
+        stat_progress: 'Progres',
+        stat_verify: 'Integritas',
+        sec_feat_tag: 'Arsitektur & Kemampuan',
+        sec_feat_title: 'Dibangun untuk kecepatan dan kontrol penuh',
+        f1_t: '32 Segmen & Work Stealing',
+        f1_d: 'Membelah file secara adaptif dengan Range probing, If-Range fallback, resume otomatis, Category Folders, dan verifikasi SHA-256 bawaan.',
+        f2_t: 'Ekstensi + Quick-Pair Lokal',
+        f2_d: 'Terhubung aman lewat 127.0.0.1 dengan token 64-hex. Tersedia di Edge Add-ons plus paket Chrome, Brave, Opera, Vivaldi, dan Firefox.',
+        f3_t: 'GitHub, HuggingFace & Civitai',
+        f3_d: 'Deteksi otomatis halaman rilis GitHub, model HuggingFace, Civitai, hingga Batch Smart Grabber dengan validasi SSRF DNS pinning.',
+        f4_t: 'yt-dlp + ffmpeg Terintegrasi',
+        f4_d: 'Unduh MP4 H.264, audio M4A/MP3, subtitle, chapter, dan pemotongan clip dengan instalasi tool terverifikasi SHA-256.',
+        f5_t: 'Defense-in-Depth',
+        f5_d: 'Cookie terenkripsi DPAPI/HMAC, auto-scan Windows Defender, VirusTotal lookup opsional, dan auto-extract anti-zip-bomb.',
+        f6_t: 'Ringan, Auto-Throttle & CLI',
+        f6_d: 'Mode auto-throttle saat gaming/meeting, floating mini widget, 86 bahasa, serta CLI ringan: lajufile add & lajufile status.',
+        sec_dl_tag: 'Instalasi Lintas Platform',
+        sec_dl_title: 'Pilih sistem operasi Anda',
+        os_win: 'Pasang lewat Microsoft Store (pembaruan otomatis) atau installer .exe mandiri.',
+        os_mac: 'Tersedia paket .dmg untuk Apple Silicon (arm64) dan Intel (x64).',
+        os_lin: 'Installer mandiri .run untuk x64 dan arm64 dengan launcher .desktop.'
+      },
+      en: {
+        nav_features: 'Features',
+        nav_download: 'Download',
+        nav_privacy: 'Privacy',
+        hero_pill: 'v2.0.3 · Now on Microsoft Store',
+        hero_h1_1: 'Accelerate up to',
+        hero_h1_2: '32 parallel segments',
+        hero_h1_3: 'with zero bloat.',
+        hero_sub: 'Fast, lightweight, secure desktop download manager built in Rust for Windows, macOS, and Linux — with browser capture and yt-dlp + ffmpeg.',
+        cta_store: 'Get on Microsoft Store',
+        cta_github: 'GitHub Releases (Win / Mac / Linux)',
+        meta_lang: '86 Languages + RTL',
+        stat_speed: 'Speed',
+        stat_progress: 'Progress',
+        stat_verify: 'Integrity',
+        sec_feat_tag: 'Architecture & Capabilities',
+        sec_feat_title: 'Built for speed and full control',
+        f1_t: '32 Segments & Work Stealing',
+        f1_d: 'Adaptive multi-connection splitting with Range probing, If-Range fallback, automatic resume, Category Folders, and built-in SHA-256 verification.',
+        f2_t: 'Extension + Local Quick-Pair',
+        f2_d: 'Connects over 127.0.0.1 with a 64-hex token. One-click install on Edge Add-ons plus Chrome, Brave, Opera, Vivaldi, and Firefox.',
+        f3_t: 'GitHub, HuggingFace & Civitai',
+        f3_d: 'Smart asset detection for GitHub Releases, HuggingFace, and Civitai, plus Batch Smart Grabber protected by SSRF DNS pinning.',
+        f4_t: 'Integrated yt-dlp + ffmpeg',
+        f4_d: 'Download H.264 MP4, M4A/MP3 audio, subtitles, chapters, and clip sections with SHA-256 verified tool setup.',
+        f5_t: 'Defense-in-Depth Security',
+        f5_d: 'DPAPI/HMAC encrypted cookies, automatic Windows Defender scan, optional VirusTotal hash lookup, and fail-closed archive extraction.',
+        f6_t: 'Lightweight, Auto-Throttle & CLI',
+        f6_d: 'Fullscreen/meeting auto-throttle, floating mini widget, 86 languages, and built-in CLI: lajufile add & lajufile status.',
+        sec_dl_tag: 'Cross-Platform Downloads',
+        sec_dl_title: 'Choose your operating system',
+        os_win: 'Install from Microsoft Store (automatic updates) or standalone .exe setup.',
+        os_mac: 'Native .dmg installers for Apple Silicon (arm64) and Intel (x64).',
+        os_lin: 'Self-contained .run installer for x64 and arm64 with .desktop launcher.'
+      }
+    };
+
+    let lang = (navigator.language || '').toLowerCase().startsWith('id') ? 'id' : 'en';
+    const toggleBtn = document.getElementById('langToggle');
+    function applyLang() {
+      document.documentElement.lang = lang;
+      toggleBtn.textContent = lang === 'id' ? 'EN' : 'ID';
+      for (const el of document.querySelectorAll('[data-i18n]')) {
+        const key = el.getAttribute('data-i18n');
+        if (dict[lang][key]) el.textContent = dict[lang][key];
+      }
+    }
+    toggleBtn.addEventListener('click', () => {
+      lang = lang === 'id' ? 'en' : 'id';
+      applyLang();
+    });
+    applyLang();
+  </script>
+</body>
+</html>
