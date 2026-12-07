@@ -87,6 +87,7 @@ mod platform {
 mod platform {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
+    use std::path::PathBuf;
 
     use super::{CookieError, open_with_key, seal_with_key};
     use crate::paths;
