@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.0.4
+
+### Keamanan & Hardening
+- **Verifikasi Authenticode & Batas Unduhan:** `updater.rs` memverifikasi kecocokan thumbprint sertifikat Authenticode saat pembaruan mandiri dari biner bertanda tangan, serta membatasi ukuran unduhan installer/tool (512 MiB) dan pembacaan respons API (`smart_sources`, `huggingface`, VirusTotal).
+- **Perlindungan SSRF, Downgrade & Ekstraksi:** Memblokir redirect downgrade `https` → `http`, memvalidasi URL pada request awal (`probe`, `download_single`, `download_segmented`), memblokir `::ffff:127.0.0.1` pada guard bridge lokal, mencegah kebocoran `x-apikey` VirusTotal lewat redirect, serta memperketat validasi segmen API, `parse_payload`, dan `extract` (`--force-local` di Linux tanpa `.trim()`).
+- **Keamanan Ekstensi & Website:** Ekstensi memblokir rentang loopback lengkap (`127.0.0.0/8`, `::1`, `0.0.0.0`, `*.localhost`, `::ffff:127.*`) dan menonaktifkan cookie pada `direct-video-download` lintas situs; `site/Dockerfile` tidak lagi menyalin `Dockerfile`/`Caddyfile` ke `/srv` dan `site/Caddyfile` menambahkan HTTP security headers.
+
+### Stabilitas Mesin, UI & Packaging
+- **Mesin Unduhan & SQLite:** Memperbaiki race condition `on_split` saat dynamic splitting, validasi resume `prefix_matches` ketika segmen 0 belum berprogres, penolakan weak ETag pada `If-Range`, pengembalian token `RateLimiter` saat `set_kbps(0)`/pembatalan, perlindungan `settings.json` saat gagal unseal, migrasi SQLite `IMMEDIATE` (`v4` dengan index `url` & `queue_order`), dan `finalize_copy_new` atomik.
+- **UI Non-Blocking & Performa Ekstensi:** Memindahkan instalasi/uninstall `lajufile-setup`, enumerasi folder picker (`GetLogicalDrives` + background thread), dan `sync_autostart` dari thread UI; menghapus `querySelectorAll("*")` pada scroll di `content.js`; serta menyimpan bypass MV3 di `chrome.storage.session`.
+- **Pipeline Rilis & MSIX:** Memperbaiki urutan penandatanganan MSIX di `release.yml` sebelum pembersihan PFX, menambahkan timestamping + `signtool verify`, dan menyamakan penamaan installer Windows.
+
 ## v2.0.3
 
 ### Ekstensi Browser & Penangkapan Universal
