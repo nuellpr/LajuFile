@@ -552,7 +552,8 @@ pub(crate) fn send_loopback_http_status(
 }
 
 pub fn health_check(port: u16, timeout: Duration) -> Result<(), String> {
-    let req = format!("GET /health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+    let req =
+        format!("GET /health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
     let code = send_loopback_http_status(port, &req, timeout)?;
     if code == 200 {
         Ok(())

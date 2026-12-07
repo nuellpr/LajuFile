@@ -47,8 +47,7 @@ const SCHEMA_V3: &str =
 ALTER TABLE downloads ADD COLUMN expected_sha256 TEXT;
 ALTER TABLE downloads ADD COLUMN checksum_status TEXT;";
 
-const SCHEMA_V4: &str =
-    "CREATE INDEX IF NOT EXISTS idx_downloads_url ON downloads(url);
+const SCHEMA_V4: &str = "CREATE INDEX IF NOT EXISTS idx_downloads_url ON downloads(url);
 CREATE INDEX IF NOT EXISTS idx_downloads_queue_order ON downloads(queue_order, id);";
 
 pub struct Store {

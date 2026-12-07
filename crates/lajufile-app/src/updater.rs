@@ -295,7 +295,9 @@ fn validate_github_release_page_url(raw: &str) -> String {
     let trimmed = raw.trim();
     if let Ok(url) = reqwest::Url::parse(trimmed)
         && url.scheme() == "https"
-        && url.host_str().is_some_and(|h| h.eq_ignore_ascii_case("github.com"))
+        && url
+            .host_str()
+            .is_some_and(|h| h.eq_ignore_ascii_case("github.com"))
     {
         return url.to_string();
     }

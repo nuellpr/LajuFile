@@ -164,5 +164,10 @@ fn dedupe_path_neutralizes_traversal_and_absolute_inputs() {
     assert_eq!(out.file_name().unwrap().to_str().unwrap(), ".._.._evil.exe");
 
     let out_temp = temp_path_for(&out);
-    assert!(out_temp.as_os_str().to_string_lossy().ends_with(".lajufile"));
+    assert!(
+        out_temp
+            .as_os_str()
+            .to_string_lossy()
+            .ends_with(".lajufile")
+    );
 }

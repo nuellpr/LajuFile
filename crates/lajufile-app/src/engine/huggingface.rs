@@ -190,7 +190,10 @@ pub async fn list_repo_files(
     if !status.is_success() {
         return Err(format!("HuggingFace API returned HTTP {}", status.as_u16()));
     }
-    if resp.content_length().is_some_and(|len| len > 2 * 1024 * 1024) {
+    if resp
+        .content_length()
+        .is_some_and(|len| len > 2 * 1024 * 1024)
+    {
         return Err("HuggingFace API response exceeded maximum size".to_string());
     }
     let mut buf = Vec::new();

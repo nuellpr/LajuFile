@@ -103,7 +103,10 @@ fn is_safe_api_segment(seg: &str) -> bool {
 }
 
 async fn read_capped_text(mut resp: reqwest::Response, max_bytes: usize) -> Result<String, String> {
-    if resp.content_length().is_some_and(|len| len > max_bytes as u64) {
+    if resp
+        .content_length()
+        .is_some_and(|len| len > max_bytes as u64)
+    {
         return Err("API response exceeded maximum size".to_string());
     }
     let mut buf = Vec::new();
