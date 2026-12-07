@@ -5,7 +5,7 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   windows:
@@ -20,6 +20,12 @@ jobs:
           WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
           WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL }}
         run: |
+          $cargoVer = (Get-Content -Raw Cargo.toml | Select-String 'version = "([^"]+)"').Matches[0].Groups[1].Value
+          $manifestVer = (Get-Content -Raw extension/manifest.json | ConvertFrom-Json).version
+          if ("v$cargoVer" -ne "${{ github.ref_name }}" -or "v$manifestVer" -ne "${{ github.ref_name }}") {
+            throw "Tag ${{ github.ref_name }} does not match Cargo.toml ($cargoVer) or extension/manifest.json ($manifestVer)"
+          }
+
           cargo build --release -p lajufile-app --bin lajufile --bin lajufile-setup
           if ($LASTEXITCODE -ne 0) { throw "Release build failed" }
           New-Item -ItemType Directory -Force dist | Out-Null
@@ -68,11 +74,16 @@ jobs:
               & $signTool verify /pa $installer
               if ($LASTEXITCODE -ne 0) { throw "signtool verify failed for installer" }
             }
+
+            if ($pfx) {
+              & "./installer/build-msix.ps1" -SkipBuild -PfxPath $pfx -PfxPassword $env:WINDOWS_PFX_PASSWORD
+            } else {
+              & "./installer/build-msix.ps1" -SkipBuild
+            }
           } finally {
             if ($pfx -and (Test-Path $pfx)) { Remove-Item -Force $pfx -ErrorAction SilentlyContinue }
           }
           & "./extension/package.ps1"
-          & "./installer/build-msix.ps1" -SkipBuild
       - uses: actions/upload-artifact@v4
         with:
           name: windows-installer
@@ -139,6 +150,8 @@ jobs:
 
   publish:
     needs: [windows, linux, macos]
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

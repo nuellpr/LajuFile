@@ -3,6 +3,7 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
+use tokio::sync::Notify;
 use tokio::time::Instant;
 
 struct Bucket {
@@ -10,9 +11,34 @@ struct Bucket {
     last: Instant,
 }
 
+struct DebtGuard<'a> {
+    limiter: &'a RateLimiter,
+    reserved: f64,
+    rate: f64,
+    start: Instant,
+    active: bool,
+}
+
+impl Drop for DebtGuard<'_> {
+    fn drop(&mut self) {
+        if !self.active {
+            return;
+        }
+        let elapsed = self.start.elapsed().as_secs_f64();
+        let consumed = (elapsed * self.rate).min(self.reserved);
+        let refund = (self.reserved - consumed).max(0.0);
+        if refund > 0.0
+            && let Ok(mut bucket) = self.limiter.bucket.lock()
+        {
+            bucket.tokens = (bucket.tokens + refund).min(self.rate);
+        }
+    }
+}
+
 pub struct RateLimiter {
     kbps: AtomicU64,
     bucket: Mutex<Bucket>,
+    notify: Notify,
 }
 
 impl RateLimiter {
@@ -24,6 +50,7 @@ impl RateLimiter {
                 tokens: burst,
                 last: Instant::now(),
             }),
+            notify: Notify::new(),
         }
     }
 
@@ -34,6 +61,7 @@ impl RateLimiter {
         {
             bucket.tokens = bucket.tokens.max(0.0);
         }
+        self.notify.notify_waiters();
     }
 
     pub fn kbps(&self) -> u64 {
@@ -65,9 +93,28 @@ impl RateLimiter {
                 }
             };
             if let Some(wait) = wait {
-                tokio::time::sleep(wait).await;
+                let mut guard = DebtGuard {
+                    limiter: self,
+                    reserved: slice as f64,
+                    rate,
+                    start: Instant::now(),
+                    active: true,
+                };
+                let notified = self.notify.notified();
+                tokio::select! {
+                    biased;
+                    () = tokio::time::sleep(wait) => {
+                        guard.active = false;
+                        bytes -= slice;
+                    }
+                    () = notified => {
+                        drop(guard);
+                        continue;
+                    }
+                }
+            } else {
+                bytes -= slice;
             }
-            bytes -= slice;
         }
     }
 }
@@ -143,5 +190,39 @@ mod tests {
                 .unwrap();
         }
         assert!(start.elapsed() >= Duration::from_secs(6));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn set_kbps_zero_wakes_sleeping_throttle() {
+        use std::sync::Arc;
+        let limiter = Arc::new(RateLimiter::new(1));
+        limiter.throttle(1024).await;
+        let limiter2 = Arc::clone(&limiter);
+        let handle = tokio::spawn(async move {
+            limiter2.throttle(1024).await;
+        });
+        tokio::task::yield_now().await;
+        limiter.set_kbps(0);
+        tokio::time::timeout(Duration::from_millis(50), handle)
+            .await
+            .expect("throttle should wake immediately on set_kbps(0)")
+            .unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn cancelled_throttle_refunds_tokens() {
+        use std::sync::Arc;
+        let limiter = Arc::new(RateLimiter::new(1));
+        limiter.throttle(1024).await;
+        let limiter2 = Arc::clone(&limiter);
+        let handle = tokio::spawn(async move {
+            limiter2.throttle(1024).await;
+        });
+        tokio::task::yield_now().await;
+        handle.abort();
+        let _ = handle.await;
+        let start = tokio::time::Instant::now();
+        limiter.throttle(1024).await;
+        assert!(start.elapsed() < Duration::from_millis(1500));
     }
 }

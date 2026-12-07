@@ -125,3 +125,53 @@ fn short_token_is_repaired_and_persisted() {
     let again = Settings::load_or_create(dir.path()).unwrap();
     assert_eq!(again.bridge_token, loaded.bridge_token);
 }
+
+#[test]
+fn corrupted_sealed_secret_does_not_overwrite_settings_on_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Settings {
+        bridge_token: generate_token(),
+        hf_token: "hf_super_secret".into(),
+        ..Settings::default()
+    };
+    s.save(dir.path()).unwrap();
+
+    let path = dir.path().join("settings.json");
+    let mut json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    json["bridge_token"] = serde_json::Value::String("enc:v1:deadbeef".into());
+    let modified = serde_json::to_string_pretty(&json).unwrap();
+    std::fs::write(&path, &modified).unwrap();
+
+    let _loaded = Settings::load_or_create(dir.path()).unwrap();
+    let after = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(after, modified);
+}
+
+#[test]
+fn excluded_domains_handle_trailing_dot() {
+    let s = Settings {
+        excluded_domains: "example.com.".into(),
+        ..Settings::default()
+    };
+    assert!(s.is_domain_excluded("example.com."));
+    assert!(s.is_domain_excluded("sub.example.com"));
+}
+
+#[test]
+fn merge_from_backup_json_rejects_sealed_secrets_and_bad_proxy() {
+    let base = Settings {
+        bridge_token: generate_token(),
+        hf_token: "hf_real".into(),
+        proxy_url: "http://127.0.0.1:7890".into(),
+        ..Settings::default()
+    };
+    let mut backup_val: serde_json::Value =
+        serde_json::from_str(&base.to_safe_backup_json().unwrap()).unwrap();
+    backup_val["hf_token"] = serde_json::json!("enc:v1:abcd");
+    backup_val["proxy_url"] = serde_json::json!("ftp://bad-proxy:21");
+    let backup = backup_val.to_string();
+    let merged = base.merge_from_backup_json(&backup).unwrap();
+    assert_eq!(merged.hf_token, "hf_real");
+    assert_eq!(merged.proxy_url, "http://127.0.0.1:7890");
+}

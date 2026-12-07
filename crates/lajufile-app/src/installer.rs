@@ -223,6 +223,9 @@ pub fn parse_payload(exe_bytes: &[u8]) -> Result<(usize, Vec<PayloadEntry>), Str
         return Err("truncated installer header".to_string());
     }
     let count = u32::from_le_bytes(body[0..4].try_into().unwrap()) as usize;
+    if count > (body.len() - 4) / 10 {
+        return Err("corrupt installer entry count".to_string());
+    }
     let mut pos = 4usize;
     let mut entries = Vec::with_capacity(count);
     for _ in 0..count {
@@ -662,12 +665,13 @@ fn register_installation(options: &InstallOptions) -> Result<(), String> {
     let exe = options.install_dir.join(APP_BIN);
     let uninst = options.install_dir.join(UNINSTALL_BIN);
     let dir_str = options.install_dir.to_string_lossy();
+    let dir_arg = dir_str.trim_end_matches(['\\', '/']);
     let exe_str = exe.to_string_lossy();
-    let uninst_cmd = format!("\"{}\" --uninstall --dir \"{}\"", uninst.display(), dir_str);
+    let uninst_cmd = format!("\"{}\" --uninstall --dir \"{}\"", uninst.display(), dir_arg);
     let quiet_cmd = format!(
         "\"{}\" --uninstall --silent --dir \"{}\"",
         uninst.display(),
-        dir_str
+        dir_arg
     );
 
     let pairs: &[(&str, &str, &str)] = &[
@@ -1150,5 +1154,22 @@ mod tests {
             "LAJU_UNINST".to_string(),
             format!(r"C:\Tools\R&D\LajuFile\{UNINSTALL_BIN}")
         )));
+    }
+
+    #[test]
+    fn parse_payload_rejects_excessive_entry_count() {
+        let mut body = Vec::new();
+        body.extend_from_slice(&u32::MAX.to_le_bytes());
+        body.extend_from_slice(b"pad");
+        let sha = sha256_bytes(&body);
+
+        let mut exe = Vec::from(b"MZstub".as_slice());
+        exe.extend_from_slice(&body);
+        exe.extend_from_slice(sha.as_bytes());
+        exe.extend_from_slice(&(body.len() as u64).to_le_bytes());
+        exe.extend_from_slice(MAGIC);
+
+        let err = parse_payload(&exe).unwrap_err();
+        assert!(err.contains("entry count"), "unexpected err: {err}");
     }
 }

@@ -259,7 +259,7 @@ impl Settings {
     }
 
     pub fn is_domain_excluded(&self, host: &str) -> bool {
-        let host = host.trim().to_ascii_lowercase();
+        let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
         if host.is_empty() {
             return false;
         }
@@ -270,6 +270,7 @@ impl Settings {
                     .trim()
                     .trim_start_matches("*.")
                     .trim_start_matches('.')
+                    .trim_end_matches('.')
                     .to_ascii_lowercase();
                 (!clean.is_empty()).then_some(clean)
             })
@@ -335,27 +336,36 @@ fn seal_secret(plain: &str, path: &Path) -> Result<String, SettingsError> {
     Ok(format!("{SEALED_SECRET_PREFIX}{}", hex::encode(encrypted)))
 }
 
-fn unseal_secret(stored: &str) -> String {
+fn unseal_secret(stored: &str) -> Result<String, ()> {
     let trimmed = stored.trim();
     let Some(hex_body) = trimmed.strip_prefix(SEALED_SECRET_PREFIX) else {
-        return trimmed.to_string();
+        return Ok(trimmed.to_string());
     };
-    let Ok(bytes) = hex::decode(hex_body) else {
-        return String::new();
-    };
-    crate::cookie::unprotect_cookie(&bytes).unwrap_or_default()
+    let bytes = hex::decode(hex_body).map_err(|_| ())?;
+    crate::cookie::unprotect_cookie(&bytes).map_err(|_| ())
 }
 
 impl Settings {
+    /// Clamps numeric settings to valid ranges and trims proxy_url.
+    pub fn clamp_in_place(&mut self) {
+        self.max_concurrent = self.max_concurrent.clamp(1, 10);
+        self.max_connections = self.max_connections.clamp(1, 32);
+        self.ui_scale_pct = self.ui_scale_pct.clamp(80, 150);
+        self.bridge_port = self.bridge_port.clamp(1024, 65_535);
+        self.global_speed_limit_kbps = self.global_speed_limit_kbps.min(1_000_000);
+        self.auto_throttle_kbps = self.auto_throttle_kbps.min(1_000_000);
+        self.proxy_url = self.proxy_url.trim().to_string();
+    }
+
     /// Reads and unseals settings from disk without creating or modifying the file.
     pub fn load_readonly(dir: &Path) -> Option<Self> {
         let text = std::fs::read_to_string(paths::settings_path(dir)).ok()?;
         let mut settings: Self = serde_json::from_str(&text).ok()?;
-        settings.bridge_token = unseal_secret(&settings.bridge_token);
-        settings.hf_token = unseal_secret(&settings.hf_token);
-        settings.civitai_token = unseal_secret(&settings.civitai_token);
-        settings.vt_api_key = unseal_secret(&settings.vt_api_key);
-        settings.proxy_url = unseal_secret(&settings.proxy_url);
+        settings.bridge_token = unseal_secret(&settings.bridge_token).unwrap_or_default();
+        settings.hf_token = unseal_secret(&settings.hf_token).unwrap_or_default();
+        settings.civitai_token = unseal_secret(&settings.civitai_token).unwrap_or_default();
+        settings.vt_api_key = unseal_secret(&settings.vt_api_key).unwrap_or_default();
+        settings.proxy_url = unseal_secret(&settings.proxy_url).unwrap_or_default();
         Some(settings)
     }
 
@@ -383,25 +393,32 @@ impl Settings {
         if imported.download_dir.as_os_str().is_empty() {
             imported.download_dir = self.download_dir.clone();
         }
-        imported.max_concurrent = imported.max_concurrent.clamp(1, 10);
-        imported.max_connections = imported.max_connections.clamp(1, 32);
-        imported.ui_scale_pct = imported.ui_scale_pct.clamp(80, 150);
-        imported.bridge_port = imported.bridge_port.clamp(1024, 65_535);
-        imported.global_speed_limit_kbps = imported.global_speed_limit_kbps.min(1_000_000);
-        imported.auto_throttle_kbps = imported.auto_throttle_kbps.min(1_000_000);
+        imported.clamp_in_place();
         imported.bridge_token = self.bridge_token.clone();
         imported.browser_paired = self.browser_paired;
         imported.peak_speed_bps = self.peak_speed_bps.max(imported.peak_speed_bps);
-        if imported.hf_token.trim().is_empty() {
+        if imported.hf_token.trim().is_empty()
+            || imported.hf_token.trim().starts_with(SEALED_SECRET_PREFIX)
+        {
             imported.hf_token = self.hf_token.clone();
         }
-        if imported.civitai_token.trim().is_empty() {
+        if imported.civitai_token.trim().is_empty()
+            || imported
+                .civitai_token
+                .trim()
+                .starts_with(SEALED_SECRET_PREFIX)
+        {
             imported.civitai_token = self.civitai_token.clone();
         }
-        if imported.vt_api_key.trim().is_empty() {
+        if imported.vt_api_key.trim().is_empty()
+            || imported.vt_api_key.trim().starts_with(SEALED_SECRET_PREFIX)
+        {
             imported.vt_api_key = self.vt_api_key.clone();
         }
-        if imported.proxy_url.trim().is_empty() {
+        if imported.proxy_url.trim().is_empty()
+            || imported.proxy_url.trim().starts_with(SEALED_SECRET_PREFIX)
+            || crate::http::validate_proxy_url(&imported.proxy_url).is_err()
+        {
             imported.proxy_url = self.proxy_url.clone();
         }
         Ok(imported)
@@ -434,32 +451,59 @@ impl Settings {
             })?;
 
         let mut needs_resave = false;
+        let mut any_unseal_failed = false;
+
         let raw_bridge = settings.bridge_token.trim().to_string();
         if !raw_bridge.is_empty() && !raw_bridge.starts_with(SEALED_SECRET_PREFIX) {
             needs_resave = true;
         }
-        settings.bridge_token = unseal_secret(&raw_bridge);
+        match unseal_secret(&raw_bridge) {
+            Ok(val) => settings.bridge_token = val,
+            Err(()) => {
+                any_unseal_failed = true;
+                settings.bridge_token.clear();
+            }
+        }
         if !is_valid_token(&settings.bridge_token) {
             settings.bridge_token = generate_token();
             needs_resave = true;
         }
+
         let raw_hf = settings.hf_token.trim().to_string();
         if !raw_hf.is_empty() && !raw_hf.starts_with(SEALED_SECRET_PREFIX) {
             needs_resave = true;
         }
-        settings.hf_token = unseal_secret(&raw_hf);
+        match unseal_secret(&raw_hf) {
+            Ok(val) => settings.hf_token = val,
+            Err(()) => {
+                any_unseal_failed = true;
+                settings.hf_token.clear();
+            }
+        }
 
         let raw_civitai = settings.civitai_token.trim().to_string();
         if !raw_civitai.is_empty() && !raw_civitai.starts_with(SEALED_SECRET_PREFIX) {
             needs_resave = true;
         }
-        settings.civitai_token = unseal_secret(&raw_civitai);
+        match unseal_secret(&raw_civitai) {
+            Ok(val) => settings.civitai_token = val,
+            Err(()) => {
+                any_unseal_failed = true;
+                settings.civitai_token.clear();
+            }
+        }
 
         let raw_vt = settings.vt_api_key.trim().to_string();
         if !raw_vt.is_empty() && !raw_vt.starts_with(SEALED_SECRET_PREFIX) {
             needs_resave = true;
         }
-        settings.vt_api_key = unseal_secret(&raw_vt);
+        match unseal_secret(&raw_vt) {
+            Ok(val) => settings.vt_api_key = val,
+            Err(()) => {
+                any_unseal_failed = true;
+                settings.vt_api_key.clear();
+            }
+        }
 
         let raw_proxy = settings.proxy_url.trim().to_string();
         if !raw_proxy.is_empty()
@@ -468,14 +512,25 @@ impl Settings {
         {
             needs_resave = true;
         }
-        settings.proxy_url = unseal_secret(&raw_proxy);
+        match unseal_secret(&raw_proxy) {
+            Ok(val) => settings.proxy_url = val,
+            Err(()) => {
+                any_unseal_failed = true;
+                settings.proxy_url.clear();
+            }
+        }
 
         if settings.captured_extensions.trim() == DEFAULT_CAPTURE_EXTENSIONS {
             settings.captured_extensions.clear();
             needs_resave = true;
         }
 
-        if needs_resave {
+        if any_unseal_failed {
+            eprintln!(
+                "lajufile: warning: failed to unseal one or more stored secrets in {}; preserving settings.json on disk",
+                path.display()
+            );
+        } else if needs_resave {
             settings.save(dir)?;
         }
 
@@ -506,7 +561,7 @@ impl Settings {
             })?;
 
         let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create(true).truncate(true);
+        opts.write(true).create_new(true);
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;

@@ -58,8 +58,16 @@ function domainExcluded(host) {
 }
 
 function isInlineCatchAllowed(urlObj) {
-  const host = urlObj.hostname.toLowerCase();
-  if (host === "localhost" || host === "127.0.0.1") return false;
+  const host = urlObj.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host === "0.0.0.0" ||
+    host === "::1" ||
+    /^127\./.test(host)
+  ) {
+    return false;
+  }
   if (domainExcluded(location.hostname) || domainExcluded(host)) return false;
   if (
     (host === "youtube.com" || host === "www.youtube.com" || host === "m.youtube.com") &&

@@ -1,7 +1,5 @@
 //! OS-native helpers for single-instance activation, window focus, and anti-sleep.
 
-use std::io::Write;
-use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 #[cfg(any(windows, unix, test))]
 use std::path::Path;
 #[cfg(any(windows, test))]
@@ -138,29 +136,12 @@ fn post_bridge_command(settings: &Settings, path: &str) -> bool {
     if settings.bridge_port == 0 || settings.bridge_token.len() != 64 {
         return false;
     }
-    let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, settings.bridge_port));
-    let timeout = Duration::from_millis(800);
-    let Ok(mut stream) = TcpStream::connect_timeout(&addr, timeout) else {
-        return false;
-    };
-    let _ = stream.set_read_timeout(Some(timeout));
-    let _ = stream.set_write_timeout(Some(timeout));
     let req = format!(
         "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Length: 0\r\nx-lajufile-token: {}\r\nConnection: close\r\n\r\n",
         settings.bridge_port, settings.bridge_token
     );
-    if stream.write_all(req.as_bytes()).is_err() {
-        return false;
-    }
-    let mut buf = [0u8; 64];
-    let Ok(read) = std::io::Read::read(&mut stream, &mut buf) else {
-        return false;
-    };
-    let status = String::from_utf8_lossy(&buf[..read]);
-    status
-        .split_whitespace()
-        .nth(1)
-        .is_some_and(|code| code == "200")
+    crate::bridge::send_loopback_http_status(settings.bridge_port, &req, Duration::from_millis(800))
+        == Ok(200)
 }
 
 #[cfg(windows)]
@@ -290,12 +271,17 @@ pub fn notify_download_complete(title: &str, body: &str) {
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_secs(6));
             if NOTIFY_SEQ.load(Ordering::Relaxed) == seq {
-                let mut del: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
-                del.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
-                del.hWnd = hwnd_raw as HWND;
-                del.uID = NOTIFY_ID;
-                unsafe {
-                    let _ = Shell_NotifyIconW(NIM_DELETE, &del);
+                let target_hwnd = hwnd_raw as HWND;
+                if unsafe { windows_sys::Win32::UI::WindowsAndMessaging::IsWindow(target_hwnd) }
+                    != 0
+                {
+                    let mut del: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
+                    del.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+                    del.hWnd = target_hwnd;
+                    del.uID = NOTIFY_ID;
+                    unsafe {
+                        let _ = Shell_NotifyIconW(NIM_DELETE, &del);
+                    }
                 }
             }
         });

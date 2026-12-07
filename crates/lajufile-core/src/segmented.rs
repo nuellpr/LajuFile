@@ -12,7 +12,10 @@ use tokio::task::JoinSet;
 use url::Url;
 
 use crate::download::{DownloadError, DownloadOutcome, finalize_temp};
-use crate::http::{RequestOptions, apply_headers, ensure_identity_encoding, parse_content_range};
+use crate::http::{
+    RequestOptions, apply_headers, ensure_identity_encoding, is_forbidden_download_url,
+    parse_content_range,
+};
 use crate::speed::RateLimiter;
 use crate::store::Segment;
 
@@ -60,7 +63,11 @@ impl SplitCoordinator {
         let mut next_idx = 0u32;
         for seg in segments {
             next_idx = next_idx.max(seg.idx.saturating_add(1));
-            let length = seg.end - seg.start + 1;
+            let length = seg
+                .end
+                .checked_sub(seg.start)
+                .and_then(|d| d.checked_add(1))
+                .unwrap_or(u64::MAX);
             let finished = seg.done == length;
             let bounds = Arc::new(Mutex::new(SegmentBounds {
                 end: seg.end,
@@ -187,7 +194,18 @@ pub async fn prefix_matches(
     size: u64,
     options: &RequestOptions,
 ) -> bool {
-    let length = size.min(64 * 1024);
+    segment_range_matches(client, url, temp, 0, size.min(64 * 1024), size, options).await
+}
+
+async fn segment_range_matches(
+    client: &reqwest::Client,
+    url: &Url,
+    temp: &Path,
+    offset: u64,
+    length: u64,
+    total_size: u64,
+    options: &RequestOptions,
+) -> bool {
     if length == 0 {
         return false;
     }
@@ -196,14 +214,18 @@ pub async fn prefix_matches(
         Ok(file) => file,
         Err(_) => return false,
     };
+    if file.seek(std::io::SeekFrom::Start(offset)).await.is_err() {
+        return false;
+    }
     let mut prefix = vec![0_u8; length as usize];
     if file.read_exact(&mut prefix).await.is_err() {
         return false;
     }
 
+    let end = offset.saturating_add(length).saturating_sub(1);
     let request = client
         .get(url.clone())
-        .header(RANGE, format!("bytes=0-{}", length - 1));
+        .header(RANGE, format!("bytes={offset}-{end}"));
     let response = match apply_headers(request, options).send().await {
         Ok(response) => response,
         Err(_) => return false,
@@ -221,10 +243,13 @@ pub async fn prefix_matches(
     else {
         return false;
     };
+    if raw.trim().starts_with("bytes */") {
+        return false;
+    }
     let Some(range) = parse_content_range(raw) else {
         return false;
     };
-    if range.start != 0 || range.end.checked_add(1) != Some(length) || range.total != Some(size) {
+    if range.start != offset || range.end != end || range.total != Some(total_size) {
         return false;
     }
 
@@ -276,7 +301,7 @@ where
     S: FnMut(Vec<Segment>) + Send + 'static,
 {
     match spec.url.scheme() {
-        "http" | "https" => {}
+        "http" | "https" if !is_forbidden_download_url(&spec.url) => {}
         other => {
             return Err(DownloadError::UnsupportedScheme(other.to_string()).into());
         }
@@ -312,9 +337,22 @@ where
 
     if initial_done > 0
         && spec.if_range.is_none()
-        && !prefix_matches(client, &spec.url, &spec.temp_path, spec.size, &spec.options).await
+        && let Some(verify_seg) = spec.segments.iter().find(|segment| segment.done > 0)
     {
-        return Err(SegmentedError::RestartRequired);
+        let verify_len = verify_seg.done.min(64 * 1024);
+        if !segment_range_matches(
+            client,
+            &spec.url,
+            &spec.temp_path,
+            verify_seg.start,
+            verify_len,
+            spec.size,
+            &spec.options,
+        )
+        .await
+        {
+            return Err(SegmentedError::RestartRequired);
+        }
     }
 
     if let Some(parent) = spec.temp_path.parent() {
@@ -374,14 +412,18 @@ where
                     &on_progress,
                 )
                 .await?;
-                let stolen = coordinator
-                    .lock()
-                    .expect("split coordinator mutex poisoned")
-                    .finish_and_steal(finished_idx);
-                let Some((next_work, snapshot)) = stolen else {
-                    break;
+                let next_work = {
+                    let mut guard = coordinator
+                        .lock()
+                        .expect("split coordinator mutex poisoned");
+                    let Some((next_work, snapshot)) = guard.finish_and_steal(finished_idx) else {
+                        break;
+                    };
+                    // Hold coordinator lock while emitting snapshot so concurrent splits
+                    // cannot persist out-of-order segment maps.
+                    on_split.lock().expect("split callback mutex poisoned")(snapshot);
+                    next_work
                 };
-                on_split.lock().expect("split callback mutex poisoned")(snapshot);
                 current = next_work;
             }
             Ok::<(), SegmentedError>(())
@@ -471,7 +513,11 @@ fn validate_segments(size: u64, segments: &[Segment]) -> Result<(), SegmentedErr
                 segment.idx, segment.start, segment.end
             )));
         }
-        let length = segment.end - segment.start + 1;
+        let length = segment
+            .end
+            .checked_sub(segment.start)
+            .and_then(|d| d.checked_add(1))
+            .ok_or_else(|| SegmentedError::InvalidSegments("range overflow".to_string()))?;
         if segment.done > length {
             return Err(SegmentedError::InvalidSegments(format!(
                 "segment {} has {} done of {length}",
@@ -652,7 +698,9 @@ where
     let mut request = client
         .get(url.clone())
         .header(RANGE, format!("bytes={expected_start}-{requested_end}"));
-    if let Some(value) = if_range {
+    if let Some(value) = if_range
+        && !value.trim_start().starts_with("W/")
+    {
         request = request.header(IF_RANGE, value);
     }
     let response = apply_headers(request, options)
@@ -676,6 +724,9 @@ where
         .get(CONTENT_RANGE)
         .and_then(|value| value.to_str().ok())
         .ok_or_else(|| DownloadError::ContentRange("<missing>".to_string()))?;
+    if raw.trim().starts_with("bytes */") {
+        return Err(DownloadError::ContentRange(raw.to_string()).into());
+    }
     let range =
         parse_content_range(raw).ok_or_else(|| DownloadError::ContentRange(raw.to_string()))?;
     if range.total != Some(size) || range.start != expected_start || range.end != requested_end {

@@ -6,7 +6,10 @@ use reqwest::header::CONTENT_RANGE;
 use tokio::io::AsyncWriteExt;
 use url::Url;
 
-use crate::http::{RequestOptions, apply_headers, ensure_identity_encoding, parse_content_range};
+use crate::http::{
+    RequestOptions, apply_headers, ensure_identity_encoding, is_forbidden_download_url,
+    parse_content_range,
+};
 use crate::speed::RateLimiter;
 
 #[derive(Debug, Clone)]
@@ -111,19 +114,24 @@ pub fn ensure_disk_space(target: &Path, required: u64) -> Result<(), DownloadErr
     {
         if let Ok(out) = std::process::Command::new("df")
             .arg("-Pk")
+            .arg("--")
             .arg(probe)
             .output()
             && out.status.success()
             && let Some(line) = String::from_utf8_lossy(&out.stdout).lines().nth(1)
-            && let Some(kib_str) = line.split_whitespace().nth(3)
-            && let Ok(kib) = kib_str.parse::<u64>()
         {
-            let free_avail = kib.saturating_mul(1024);
-            if free_avail < required {
-                return Err(DownloadError::InsufficientDiskSpace {
-                    required,
-                    available: free_avail,
-                });
+            let tokens: Vec<&str> = line.split_whitespace().collect();
+            if let Some(pct_idx) = tokens.iter().position(|t| t.ends_with('%'))
+                && pct_idx >= 1
+                && let Ok(kib) = tokens[pct_idx - 1].parse::<u64>()
+            {
+                let free_avail = kib.saturating_mul(1024);
+                if free_avail < required {
+                    return Err(DownloadError::InsufficientDiskSpace {
+                        required,
+                        available: free_avail,
+                    });
+                }
             }
         }
     }
@@ -143,7 +151,7 @@ where
 
 pub(crate) fn is_retryable_error(err: &DownloadError) -> bool {
     match err {
-        DownloadError::Request(_) => true,
+        DownloadError::Request(req_err) => !(req_err.is_builder() || req_err.is_redirect()),
         DownloadError::Status(status) => *status == 429 || (500..600).contains(status),
         _ => false,
     }
@@ -318,7 +326,7 @@ where
     F: FnMut(u64) + Send,
 {
     match spec.url.scheme() {
-        "http" | "https" => {}
+        "http" | "https" if !is_forbidden_download_url(&spec.url) => {}
         other => return Err(DownloadError::UnsupportedScheme(other.to_string())),
     }
 
@@ -367,6 +375,9 @@ where
             .get(CONTENT_RANGE)
             .and_then(|value| value.to_str().ok())
             .ok_or_else(|| DownloadError::ContentRange("<missing>".to_string()))?;
+        if raw.trim().starts_with("bytes */") {
+            return Err(DownloadError::ContentRange(raw.to_string()));
+        }
         let range =
             parse_content_range(raw).ok_or_else(|| DownloadError::ContentRange(raw.to_string()))?;
         let total = range
@@ -470,17 +481,20 @@ where
 }
 
 pub(crate) fn finalize_copy_new(temp: &Path, final_path: &Path) -> Result<(), DownloadError> {
-    let mut dst = match std::fs::OpenOptions::new()
+    if final_path.exists() {
+        return Err(DownloadError::DestinationExists(final_path.to_path_buf()));
+    }
+    let parent = final_path.parent().unwrap_or_else(|| Path::new("."));
+    let tmp_name = format!(
+        ".lajufile-copy-{}-{}.tmp",
+        std::process::id(),
+        rand::random::<u64>()
+    );
+    let staging = parent.join(tmp_name);
+    let mut dst = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(final_path)
-    {
-        Ok(file) => file,
-        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
-            return Err(DownloadError::DestinationExists(final_path.to_path_buf()));
-        }
-        Err(err) => return Err(err.into()),
-    };
+        .open(&staging)?;
     let copy_res = (|| -> std::io::Result<()> {
         let mut src = std::fs::File::open(temp)?;
         std::io::copy(&mut src, &mut dst)?;
@@ -489,8 +503,12 @@ pub(crate) fn finalize_copy_new(temp: &Path, final_path: &Path) -> Result<(), Do
     })();
     drop(dst);
     if let Err(err) = copy_res {
-        let _ = std::fs::remove_file(final_path);
+        let _ = std::fs::remove_file(&staging);
         return Err(err.into());
+    }
+    if let Err(err) = finalize_temp(&staging, final_path) {
+        let _ = std::fs::remove_file(&staging);
+        return Err(err);
     }
     let _ = std::fs::remove_file(temp);
     Ok(())

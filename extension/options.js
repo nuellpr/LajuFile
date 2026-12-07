@@ -118,7 +118,10 @@ function syncChips() {
 
 document.addEventListener("DOMContentLoaded", () => {
   load().catch(() => setStatus("Could not load saved settings.", "bad"));
-  $("save").addEventListener("click", save);
+  $("optionsForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    save().catch(() => {});
+  });
   $("test").addEventListener("click", test);
   $("fileTypes").addEventListener("input", syncChips);
   document.querySelectorAll("#extChips .chip").forEach((chip) => {

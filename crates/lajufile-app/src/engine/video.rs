@@ -330,37 +330,8 @@ pub(super) fn ytdlp_listing(
     if let Some(ref_url) = valid_http_referrer(referrer) {
         command.args(["--referer", &ref_url]);
     }
-    command
-        .args(["--", url])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    tools::no_window(&mut command);
-    let mut child = command
-        .spawn()
-        .map_err(|error| format!("yt-dlp: {error}"))?;
-    let stdout = read_all(child.stdout.take());
-    let stderr = read_all(child.stderr.take());
-    let deadline = Instant::now() + Duration::from_secs(30);
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(50)),
-            Ok(None) => {
-                tools::kill_tree(child.id());
-                let _ = child.wait();
-                return Err("yt-dlp did not answer in time".to_string());
-            }
-            Err(error) => return Err(format!("yt-dlp: {error}")),
-        }
-    };
-    let output = stdout.join().unwrap_or_default();
-    if !status.success() {
-        let error = String::from_utf8_lossy(&stderr.join().unwrap_or_default()).to_string();
-        return Err(format_ytdlp_error(&error));
-    }
-    let json: serde_json::Value =
-        serde_json::from_slice(&output).map_err(|error| format!("yt-dlp: {error}"))?;
+    command.args(["--", url]);
+    let json = run_ytdlp_json(command, Duration::from_secs(30))?;
     let listing = video::listing(&json);
     if listing.choices.is_empty() {
         return Err("this link has no downloadable formats".to_string());
@@ -388,8 +359,20 @@ pub(super) fn ytdlp_playlist_urls(
     if let Some(runtime) = js_runtime.as_deref() {
         command.args(["--js-runtimes", runtime]);
     }
+    command.args(["--", url]);
+    let json = run_ytdlp_json(command, Duration::from_secs(45))?;
+    let urls = video::parse_playlist_urls(&json);
+    if urls.is_empty() {
+        return Err("no downloadable videos found in playlist".to_string());
+    }
+    Ok(urls)
+}
+
+fn run_ytdlp_json(
+    mut command: std::process::Command,
+    timeout: Duration,
+) -> Result<serde_json::Value, String> {
     command
-        .args(["--", url])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -399,7 +382,7 @@ pub(super) fn ytdlp_playlist_urls(
         .map_err(|error| format!("yt-dlp: {error}"))?;
     let stdout = read_all(child.stdout.take());
     let stderr = read_all(child.stderr.take());
-    let deadline = Instant::now() + Duration::from_secs(45);
+    let deadline = Instant::now() + timeout;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -407,9 +390,17 @@ pub(super) fn ytdlp_playlist_urls(
             Ok(None) => {
                 tools::kill_tree(child.id());
                 let _ = child.wait();
+                let _ = stdout.join();
+                let _ = stderr.join();
                 return Err("yt-dlp did not answer in time".to_string());
             }
-            Err(error) => return Err(format!("yt-dlp: {error}")),
+            Err(error) => {
+                tools::kill_tree(child.id());
+                let _ = child.wait();
+                let _ = stdout.join();
+                let _ = stderr.join();
+                return Err(format!("yt-dlp: {error}"));
+            }
         }
     };
     let output = stdout.join().unwrap_or_default();
@@ -417,20 +408,15 @@ pub(super) fn ytdlp_playlist_urls(
         let error = String::from_utf8_lossy(&stderr.join().unwrap_or_default()).to_string();
         return Err(format_ytdlp_error(&error));
     }
-    let json: serde_json::Value =
-        serde_json::from_slice(&output).map_err(|error| format!("yt-dlp: {error}"))?;
-    let urls = video::parse_playlist_urls(&json);
-    if urls.is_empty() {
-        return Err("no downloadable videos found in playlist".to_string());
-    }
-    Ok(urls)
+    serde_json::from_slice(&output).map_err(|error| format!("yt-dlp: {error}"))
 }
 
 fn read_all<R: Read + Send + 'static>(reader: Option<R>) -> thread::JoinHandle<Vec<u8>> {
+    const MAX_YTDLP_OUTPUT_BYTES: u64 = 8 * 1024 * 1024;
     thread::spawn(move || {
         let mut buffer = Vec::new();
-        if let Some(mut reader) = reader {
-            let _ = reader.read_to_end(&mut buffer);
+        if let Some(reader) = reader {
+            let _ = reader.take(MAX_YTDLP_OUTPUT_BYTES).read_to_end(&mut buffer);
         }
         buffer
     })

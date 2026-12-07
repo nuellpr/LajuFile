@@ -27,6 +27,7 @@ struct SetupApp {
     start_menu_shortcut: bool,
     launch_after: bool,
     error: Option<String>,
+    pending_job: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
 }
 
 impl SetupApp {
@@ -40,6 +41,31 @@ impl SetupApp {
             start_menu_shortcut: true,
             launch_after: true,
             error: None,
+            pending_job: None,
+        }
+    }
+
+    fn poll_pending_job(&mut self, ctx: &egui::Context) {
+        let Some(rx) = &self.pending_job else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(Ok(())) => {
+                self.pending_job = None;
+                self.error = None;
+                self.step = Step::Done;
+            }
+            Ok(Err(err)) => {
+                self.pending_job = None;
+                self.error = Some(err);
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(50));
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.pending_job = None;
+                self.error = Some("Background installer task terminated unexpectedly".to_string());
+            }
         }
     }
 }
@@ -47,6 +73,7 @@ impl SetupApp {
 impl eframe::App for SetupApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.poll_pending_job(&ctx);
         let bg = Color32::from_rgb(0x0D, 0x11, 0x17);
         let card = Color32::from_rgb(0x16, 0x1B, 0x24);
         let border = Color32::from_rgb(0x28, 0x32, 0x42);
@@ -246,27 +273,41 @@ impl SetupApp {
                 }
             }
             Step::Options => {
-                if ui.button("Cancel").clicked() {
+                let busy = self.pending_job.is_some();
+                if busy {
+                    ui.spinner();
+                    ui.label("Installing...");
+                    ui.add_space(8.0);
+                }
+                if ui.add_enabled(!busy, egui::Button::new("Cancel")).clicked() {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
                 ui.add_space(6.0);
-                if ui.button("<- Back").clicked() {
+                if ui
+                    .add_enabled(!busy, egui::Button::new("<- Back"))
+                    .clicked()
+                {
                     self.step = Step::License;
                 }
                 ui.add_space(8.0);
-                if ui.add(egui::Button::new("Install").fill(accent)).clicked() {
-                    let target = PathBuf::from(self.install_dir.trim());
-                    match perform_install(&InstallOptions {
-                        install_dir: target,
+                if ui
+                    .add_enabled(!busy, egui::Button::new("Install").fill(accent))
+                    .clicked()
+                {
+                    self.error = None;
+                    let options = InstallOptions {
+                        install_dir: PathBuf::from(self.install_dir.trim()),
                         desktop_shortcut: self.desktop_shortcut,
                         start_menu_shortcut: self.start_menu_shortcut,
-                    }) {
-                        Ok(()) => {
-                            self.error = None;
-                            self.step = Step::Done;
-                        }
-                        Err(err) => self.error = Some(err),
-                    }
+                    };
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    let repaint_ctx = ctx.clone();
+                    std::thread::spawn(move || {
+                        let _ = tx.send(perform_install(&options));
+                        repaint_ctx.request_repaint();
+                    });
+                    self.pending_job = Some(rx);
+                    ctx.request_repaint();
                 }
             }
             Step::Done => {
@@ -287,21 +328,33 @@ impl SetupApp {
             }
             return;
         }
-        if ui.button("Cancel").clicked() {
+        let busy = self.pending_job.is_some();
+        if busy {
+            ui.spinner();
+            ui.label("Uninstalling...");
+            ui.add_space(8.0);
+        }
+        if ui.add_enabled(!busy, egui::Button::new("Cancel")).clicked() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         ui.add_space(8.0);
         if ui
-            .add(egui::Button::new("Uninstall").fill(Color32::from_rgb(0xDC, 0x26, 0x26)))
+            .add_enabled(
+                !busy,
+                egui::Button::new("Uninstall").fill(Color32::from_rgb(0xDC, 0x26, 0x26)),
+            )
             .clicked()
         {
-            match perform_uninstall(&PathBuf::from(self.install_dir.trim())) {
-                Ok(()) => {
-                    self.error = None;
-                    self.step = Step::Done;
-                }
-                Err(err) => self.error = Some(err),
-            }
+            self.error = None;
+            let target = PathBuf::from(self.install_dir.trim());
+            let (tx, rx) = std::sync::mpsc::channel();
+            let repaint_ctx = ctx.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(perform_uninstall(&target));
+                repaint_ctx.request_repaint();
+            });
+            self.pending_job = Some(rx);
+            ctx.request_repaint();
         }
     }
 }

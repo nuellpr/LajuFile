@@ -17,7 +17,13 @@ fn same_cookie_origin(old_raw: &str, new_raw: &str) -> bool {
     let (Ok(old_u), Ok(new_u)) = (url::Url::parse(old_raw), url::Url::parse(new_raw)) else {
         return false;
     };
+    if !matches!(old_u.scheme(), "http" | "https") || !matches!(new_u.scheme(), "http" | "https") {
+        return false;
+    }
     if old_u.scheme() == "https" && new_u.scheme() != "https" {
+        return false;
+    }
+    if old_u.port_or_known_default() != new_u.port_or_known_default() {
         return false;
     }
     matches!(
@@ -40,6 +46,10 @@ const SCHEMA_V3: &str =
     "ALTER TABLE downloads ADD COLUMN speed_limit_kbps INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE downloads ADD COLUMN expected_sha256 TEXT;
 ALTER TABLE downloads ADD COLUMN checksum_status TEXT;";
+
+const SCHEMA_V4: &str =
+    "CREATE INDEX IF NOT EXISTS idx_downloads_url ON downloads(url);
+CREATE INDEX IF NOT EXISTS idx_downloads_queue_order ON downloads(queue_order, id);";
 
 pub struct Store {
     conn: Connection,
@@ -77,13 +87,13 @@ impl StoreError {
 impl Store {
     pub fn open(path: &Path) -> Result<Self, StoreError> {
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
+            crate::paths::ensure_private_dir(parent)?;
         }
         let mut conn = Connection::open(path)?;
+        Self::configure(&conn)?;
         conn.query_row("PRAGMA journal_mode=WAL", [], |row| row.get::<_, String>(0))?;
         // Safe in WAL mode against app crashes while avoiding per-commit fsync stalls.
         conn.pragma_update(None, "synchronous", "NORMAL")?;
-        Self::configure(&conn)?;
         Self::migrate(&mut conn)?;
         Ok(Self { conn })
     }
@@ -104,33 +114,40 @@ impl Store {
     }
 
     fn migrate(conn: &mut Connection) -> Result<(), StoreError> {
-        let version: i32 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let version: i32 = tx.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         match version {
             0 => {
-                let tx = conn.transaction()?;
                 tx.execute_batch(SCHEMA_V1)?;
                 tx.execute_batch(SCHEMA_V2)?;
                 tx.execute_batch(SCHEMA_V3)?;
-                tx.pragma_update(None, "user_version", 3)?;
+                tx.execute_batch(SCHEMA_V4)?;
+                tx.pragma_update(None, "user_version", 4)?;
                 tx.commit()?;
                 Ok(())
             }
             1 => {
-                let tx = conn.transaction()?;
                 tx.execute_batch(SCHEMA_V2)?;
                 tx.execute_batch(SCHEMA_V3)?;
-                tx.pragma_update(None, "user_version", 3)?;
+                tx.execute_batch(SCHEMA_V4)?;
+                tx.pragma_update(None, "user_version", 4)?;
                 tx.commit()?;
                 Ok(())
             }
             2 => {
-                let tx = conn.transaction()?;
                 tx.execute_batch(SCHEMA_V3)?;
-                tx.pragma_update(None, "user_version", 3)?;
+                tx.execute_batch(SCHEMA_V4)?;
+                tx.pragma_update(None, "user_version", 4)?;
                 tx.commit()?;
                 Ok(())
             }
-            3 => Ok(()),
+            3 => {
+                tx.execute_batch(SCHEMA_V4)?;
+                tx.pragma_update(None, "user_version", 4)?;
+                tx.commit()?;
+                Ok(())
+            }
+            4 => Ok(()),
             other => Err(StoreError::UnsupportedSchema(other)),
         }
     }
@@ -789,5 +806,27 @@ mod tests {
         assert_eq!(all[&id1][1].done, 20);
         assert_eq!(all[&id2].len(), 1);
         assert_eq!(all[&id2][0].done, 5);
+    }
+
+    #[test]
+    fn schema_v4_creates_url_and_queue_order_indexes() {
+        let store = Store::open_in_memory().unwrap();
+        let version: i32 = store
+            .conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, 4);
+
+        let mut stmt = store
+            .conn
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'index'")
+            .unwrap();
+        let indexes: Vec<String> = stmt
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert!(indexes.iter().any(|n| n == "idx_downloads_url"));
+        assert!(indexes.iter().any(|n| n == "idx_downloads_queue_order"));
     }
 }

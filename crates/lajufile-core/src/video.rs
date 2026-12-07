@@ -380,9 +380,19 @@ pub fn is_valid_video_selector(raw: &str) -> bool {
 
 fn is_audio_only_base(base: &str) -> bool {
     let lower = base.to_ascii_lowercase();
-    lower == MP3_SELECTOR
-        || ((lower.contains("ba") || lower.contains("bestaudio"))
-            && !(lower.contains("bv") || lower.contains("bestvideo")))
+    if lower == MP3_SELECTOR {
+        return true;
+    }
+    let mut has_audio = false;
+    let mut has_video = false;
+    for tok in lower.split(['+', '/', ',', ' ', '[', ']']) {
+        match tok.trim_end_matches('*') {
+            "ba" | "bestaudio" => has_audio = true,
+            "bv" | "bestvideo" => has_video = true,
+            _ => {}
+        }
+    }
+    has_audio && !has_video
 }
 
 /// Returns true when the yt-dlp format selector targets audio-only output.
@@ -444,15 +454,18 @@ pub fn parse_playlist_urls(json: &Value) -> Vec<String> {
     };
     let mut urls = Vec::new();
     for entry in entries {
+        let is_valid_http_url = |s: &str| -> Option<String> {
+            let parsed = url::Url::parse(s.trim()).ok()?;
+            matches!(parsed.scheme(), "http" | "https").then(|| parsed.to_string())
+        };
         let candidate = entry
             .get("webpage_url")
             .and_then(Value::as_str)
-            .filter(|s| s.starts_with("http://") || s.starts_with("https://"))
-            .map(str::to_string)
+            .and_then(is_valid_http_url)
             .or_else(|| {
                 let raw = entry.get("url").and_then(Value::as_str)?;
-                if raw.starts_with("http://") || raw.starts_with("https://") {
-                    Some(raw.to_string())
+                if let Some(u) = is_valid_http_url(raw) {
+                    Some(u)
                 } else if is_youtube_video_id(raw) {
                     Some(format!("https://www.youtube.com/watch?v={raw}"))
                 } else {
@@ -466,7 +479,8 @@ pub fn parse_playlist_urls(json: &Value) -> Vec<String> {
                     .or_else(|| entry.get("extractor_key"))
                     .and_then(Value::as_str)
                     .is_some_and(|k| k.to_ascii_lowercase().contains("youtube"));
-                (is_yt && !id.is_empty()).then(|| format!("https://www.youtube.com/watch?v={id}"))
+                (is_yt && is_youtube_video_id(id))
+                    .then(|| format!("https://www.youtube.com/watch?v={id}"))
             });
         if let Some(u) = candidate
             && !urls.contains(&u)
@@ -612,7 +626,8 @@ mod tests {
                 {"id": "ccccccccccc", "extractor_key": "Youtube"},
                 {"url": "https://www.youtube.com/watch?v=aaaaaaaaaaa"},
                 {"webpage_url": "https://vimeo.com/123456"},
-                {"url": "javascript:alert(1)"}
+                {"url": "javascript:alert(1)"},
+                {"id": "bad/../../id", "extractor_key": "Youtube"}
             ]
         });
         assert_eq!(
@@ -624,5 +639,7 @@ mod tests {
                 "https://vimeo.com/123456",
             ]
         );
+        assert!(!is_audio_only_base("basic+1"));
+        assert!(is_audio_only_base("ba/b"));
     }
 }

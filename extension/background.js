@@ -24,6 +24,18 @@ let rulesCache = {
   at: 0,
 };
 
+const BYPASS_SESSION_KEY = "lajufile_bypass_urls";
+
+function syncBypassSession() {
+  if (!chrome.storage || !chrome.storage.session) return;
+  const obj = {};
+  const now = Date.now();
+  for (const [k, exp] of bypassUrls.entries()) {
+    if (exp >= now) obj[k] = exp;
+  }
+  chrome.storage.session.set({ [BYPASS_SESSION_KEY]: obj }).catch(() => {});
+}
+
 function markBypass(url) {
   if (!url) return;
   const now = Date.now();
@@ -38,16 +50,33 @@ function markBypass(url) {
     if (oldest === undefined) break;
     bypassUrls.delete(oldest);
   }
+  syncBypassSession();
 }
 
-function isBypassed(url) {
-  const exp = bypassUrls.get(String(url || ""));
-  if (!exp) return false;
-  if (Date.now() > exp) {
-    bypassUrls.delete(String(url));
-    return false;
+async function isBypassed(url) {
+  const key = String(url || "");
+  if (!key) return false;
+  const now = Date.now();
+  const exp = bypassUrls.get(key);
+  if (exp) {
+    if (now > exp) {
+      bypassUrls.delete(key);
+      syncBypassSession();
+      return false;
+    }
+    return true;
   }
-  return true;
+  if (chrome.storage && chrome.storage.session) {
+    try {
+      const stored = await chrome.storage.session.get(BYPASS_SESSION_KEY);
+      const map = stored && stored[BYPASS_SESSION_KEY];
+      if (map && typeof map[key] === "number" && map[key] >= now) {
+        bypassUrls.set(key, map[key]);
+        return true;
+      }
+    } catch { }
+  }
+  return false;
 }
 
 async function getConfig() {
@@ -300,7 +329,7 @@ async function capture(item, allowBrowserFallback) {
     return { status: 0, skipped: true, reason: "unsupported-url" };
   }
   if (allowBrowserFallback) {
-    if (isBypassed(url)) {
+    if (await isBypassed(url)) {
       return { status: 0, skipped: true, reason: "alt-bypass" };
     }
     const remoteRules = await fetchBridgeExcludedDomains(config);
@@ -310,7 +339,7 @@ async function capture(item, allowBrowserFallback) {
     }
   }
 
-  const cookie = await cookieHeader(url);
+  const cookie = item.skipCookies ? "" : await cookieHeader(url);
   const payload = {
     url,
     referrer: item.referrer || undefined,
@@ -472,10 +501,12 @@ function isLoopbackHost(host) {
   const clean = String(host || "").toLowerCase().replace(/^\[|\]$/g, "");
   return (
     clean === "localhost" ||
-    clean === "127.0.0.1" ||
-    clean === "::1" ||
+    clean.endsWith(".localhost") ||
     clean === "0.0.0.0" ||
-    clean.endsWith(".localhost")
+    clean === "::1" ||
+    /^127\./.test(clean) ||
+    /^::ffff:127\./.test(clean) ||
+    /^::ffff:7f[0-9a-f]{2}:/.test(clean)
   );
 }
 
@@ -668,7 +699,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return false;
   }
   if (message.type === "intercept-link") {
-    if (!fromPage || !isHttpUrl(senderUrl) || !isHttpUrl(message.url)) return false;
+    if (!fromPage || !isHttpUrl(senderUrl) || !isRemoteHttpUrl(message.url)) return false;
     const safeReferrer = isHttpUrl(message.referrer) ? message.referrer : undefined;
     capture(
       {
@@ -763,12 +794,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     ) {
       return false;
     }
+    const sameSite = sameSiteHost(urlHost(senderUrl), urlHost(message.url));
     const safeReferrer = isHttpUrl(message.referrer) ? message.referrer : senderUrl;
     capture(
       {
         url: message.url,
         referrer: safeReferrer,
         filename: typeof message.filename === "string" ? message.filename : undefined,
+        skipCookies: !sameSite,
       },
       false,
     )

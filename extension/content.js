@@ -485,6 +485,27 @@
     showStatusRow(menu, errorText(result), true);
   }
 
+  let cachedShadowRoots = [];
+  let lastShadowScanAt = 0;
+
+  function refreshShadowRoots(force = false) {
+    const now = Date.now();
+    if (!force && now - lastShadowScanAt < 2000) return;
+    lastShadowScanAt = now;
+    const found = [];
+    const scan = (root) => {
+      if (!root || typeof root.querySelectorAll !== "function") return;
+      for (const el of root.querySelectorAll("*")) {
+        if (el.shadowRoot) {
+          found.push(el.shadowRoot);
+          scan(el.shadowRoot);
+        }
+      }
+    };
+    scan(document);
+    cachedShadowRoots = found;
+  }
+
   function collectVideos(root = document, out = [], seen = new Set()) {
     if (!root || typeof root.querySelectorAll !== "function") return out;
     for (const video of root.querySelectorAll("video")) {
@@ -493,9 +514,19 @@
         out.push(video);
       }
     }
-    for (const el of root.querySelectorAll("*")) {
-      if (el.shadowRoot) {
-        collectVideos(el.shadowRoot, out, seen);
+    if (root === document) {
+      if (out.length === 0 && cachedShadowRoots.length === 0) {
+        refreshShadowRoots(false);
+      }
+      for (const sr of cachedShadowRoots) {
+        if (sr.host && sr.host.isConnected) {
+          for (const video of sr.querySelectorAll("video")) {
+            if (!seen.has(video)) {
+              seen.add(video);
+              out.push(video);
+            }
+          }
+        }
       }
     }
     return out;
@@ -1019,7 +1050,10 @@
   window.addEventListener("popstate", () => scheduleSync(true));
 
   if (document.documentElement) {
-    new MutationObserver(() => scheduleSync(false)).observe(document.documentElement, {
+    new MutationObserver(() => {
+      refreshShadowRoots(false);
+      scheduleSync(false);
+    }).observe(document.documentElement, {
       childList: true,
       subtree: true,
     });

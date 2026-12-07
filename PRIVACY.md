@@ -23,11 +23,11 @@ To hand off downloads from your browser to LajuFile Desktop running on your own 
 
 3. **Web Page Interaction & Link Capture (`<all_urls>`, `http://127.0.0.1/*`)**  
    - **Content script (`interceptor.js`):** Listens locally in-page for `Alt+Click` bypasses (leaving downloads in the browser) and intercepts clicks on supported direct media/PDF links only when auto-capture is enabled and the site is not excluded. It does not upload browsing history or page contents.
-   - **YouTube player integration (`content.js`):** Runs on YouTube pages solely to display the optional **"Download with LajuFile"** floating quality picker on `/watch` pages and forward your explicit quality choice to your local LajuFile Desktop bridge.
+   - **Video & media integration (`content.js`):** Runs on `http://*/*` and `https://*/*` pages solely to detect `<video>` elements, display the optional **"Download with LajuFile"** floating quality/download panel, and forward your explicit download choice to your local LajuFile Desktop bridge.
    - **Local loopback (`http://127.0.0.1/*`):** Used exclusively to communicate with your own LajuFile Desktop bridge protected by a 64-character hexadecimal access token (`x-lajufile-token`).
 
-4. **Active Tab Hostname & On-Demand Media Sniffing (`activeTab` permission)**  
-   Accessed only when you open the extension popup, solely to read the current site's hostname so you can toggle **"Pause on site"** and inspect direct media links on the active tab on demand.
+4. **Active Tab Hostname & On-Demand Page Asset Grabber (`activeTab` permission)**  
+   Accessed only when you open the extension popup, solely to read the current site's hostname so you can toggle **"Pause on site"** and inspect direct media/asset links on the active tab on demand.
 
 5. **Local Extension Preferences (`storage` permission)**  
    Stores only your local configuration (`port`, `token`, `autoCapture`, `excludedDomains`, `fileTypes`) locally inside browser storage (`chrome.storage.local` / `browser.storage.local`). Inside LajuFile Desktop, sensitive settings (`hf_token` and credentialed `proxy_url`) are encrypted at rest alongside stored cookies.

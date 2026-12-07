@@ -500,9 +500,11 @@ fn engine_loop(
 
     let (event_tx, event_rx) = mpsc::channel();
     let mut settings = config.settings;
-    settings.max_concurrent = settings.max_concurrent.clamp(1, 10);
-    settings.max_connections = settings.max_connections.clamp(1, 32);
-    settings.global_speed_limit_kbps = settings.global_speed_limit_kbps.min(1_000_000);
+    let raw_bridge_port = settings.bridge_port;
+    settings.clamp_in_place();
+    if raw_bridge_port == 0 {
+        settings.bridge_port = 0;
+    }
     if !is_valid_token(&settings.bridge_token) {
         settings.bridge_token = generate_token();
         let _ = settings.save(&config.data_dir);

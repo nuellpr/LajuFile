@@ -161,6 +161,7 @@ async function applyQuickPair() {
   try {
     const { port, token } = parseQuickPair(raw);
     await chrome.storage.local.set({ port, token });
+    $("pairCode").value = "";
     await chrome.runtime.sendMessage({ type: "config-updated" });
     const check = await probeBridge(port, token);
     feedback.textContent = check.paired

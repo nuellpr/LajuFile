@@ -20,7 +20,9 @@ pub(super) fn reject_self_bridge_url(url: &Url, bridge_port: u16) -> Result<(), 
     }
     let is_loopback = match url.host() {
         Some(url::Host::Ipv4(v4)) => v4.is_loopback(),
-        Some(url::Host::Ipv6(v6)) => v6.is_loopback(),
+        Some(url::Host::Ipv6(v6)) => {
+            v6.is_loopback() || v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback())
+        }
         Some(url::Host::Domain(domain)) => {
             let lower = domain.trim_end_matches('.').to_ascii_lowercase();
             lower == "localhost" || lower.ends_with(".localhost")
@@ -234,6 +236,8 @@ mod tests {
 
         let self_bridge = Url::parse("http://127.0.0.1:53841/health").unwrap();
         assert!(reject_self_bridge_url(&self_bridge, 53841).is_err());
+        let mapped_self_bridge = Url::parse("http://[::ffff:127.0.0.1]:53841/downloads").unwrap();
+        assert!(reject_self_bridge_url(&mapped_self_bridge, 53841).is_err());
         let other_port = Url::parse("http://127.0.0.1:8080/file.bin").unwrap();
         assert!(reject_self_bridge_url(&other_port, 53841).is_ok());
     }

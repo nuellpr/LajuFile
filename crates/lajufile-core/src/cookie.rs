@@ -109,16 +109,29 @@ mod platform {
         }
 
         let key = rand::random::<[u8; 32]>();
+        let tmp_name = format!(
+            ".cookie.key.tmp.{}.{}",
+            std::process::id(),
+            rand::random::<u64>()
+        );
+        let tmp_path = key_path
+            .parent()
+            .map_or_else(|| PathBuf::from(&tmp_name), |p| p.join(&tmp_name));
         let mut opts = std::fs::OpenOptions::new();
         opts.write(true).create_new(true).mode(0o600);
-        match opts.open(&key_path) {
-            Ok(mut file) => {
-                if let Err(e) = file.write_all(&key).and_then(|()| file.sync_all()) {
-                    let _ = std::fs::remove_file(&key_path);
-                    return Err(CookieError::Dpapi(e.to_string()));
-                }
-                Ok(key)
-            }
+        let mut file = opts
+            .open(&tmp_path)
+            .map_err(|e| CookieError::Dpapi(e.to_string()))?;
+        if let Err(e) = file.write_all(&key).and_then(|()| file.sync_all()) {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(CookieError::Dpapi(e.to_string()));
+        }
+        drop(file);
+
+        let link_res = std::fs::hard_link(&tmp_path, &key_path);
+        let _ = std::fs::remove_file(&tmp_path);
+        match link_res {
+            Ok(()) => Ok(key),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
                 let bytes =
                     std::fs::read(&key_path).map_err(|err| CookieError::Dpapi(err.to_string()))?;

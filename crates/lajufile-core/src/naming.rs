@@ -141,11 +141,12 @@ pub fn resolve_file_name(
 }
 
 pub fn dedupe_path(dir: &Path, file_name: &str) -> PathBuf {
+    let clean_name = sanitize_file_name(file_name);
     let dir_units = utf16_len(&dir.as_os_str().to_string_lossy());
     let max_name = MAX_FILE_NAME_CHARS
         .min(250usize.saturating_sub(dir_units + 1))
         .max(1);
-    let mut name = truncate_file_name(file_name, max_name);
+    let mut name = truncate_file_name(&clean_name, max_name);
     if is_reserved_device_name(&name) {
         name.insert(0, '_');
         name = truncate_file_name(&name, max_name);

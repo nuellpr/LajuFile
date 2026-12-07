@@ -6,7 +6,10 @@ use reqwest::header::{
 };
 use url::Url;
 
-use crate::http::{RequestOptions, apply_headers, ensure_identity_encoding, parse_content_range};
+use crate::http::{
+    RequestOptions, apply_headers, ensure_identity_encoding, is_forbidden_download_url,
+    parse_content_range,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProbeResult {
@@ -54,7 +57,7 @@ pub async fn probe(
     client: &reqwest::Client,
     req: &ProbeRequest,
 ) -> Result<ProbeResult, ProbeError> {
-    if !matches!(req.url.scheme(), "http" | "https") {
+    if !matches!(req.url.scheme(), "http" | "https") || is_forbidden_download_url(&req.url) {
         return Err(ProbeError::UnsupportedScheme(req.url.scheme().to_string()));
     }
 
@@ -76,16 +79,15 @@ pub async fn probe_with_response(
     client: &reqwest::Client,
     req: &ProbeRequest,
 ) -> Result<ProbeResponse, ProbeError> {
-    if !matches!(req.url.scheme(), "http" | "https") {
+    if !matches!(req.url.scheme(), "http" | "https") || is_forbidden_download_url(&req.url) {
         return Err(ProbeError::UnsupportedScheme(req.url.scheme().to_string()));
     }
 
-    let request = apply_headers(client.get(req.url.clone()), &req.options)
+    let response = apply_headers(client.get(req.url.clone()), &req.options)
         .header(RANGE, "bytes=0-0")
-        .send();
-    let response = tokio::time::timeout(req.timeout, request)
-        .await
-        .map_err(|_| ProbeError::Timeout)??;
+        .timeout(req.timeout)
+        .send()
+        .await?;
 
     parse_probe_response(response, true)
 }
@@ -111,6 +113,9 @@ fn parse_probe_response(
         206 => {
             let raw = header_string(headers, CONTENT_RANGE)
                 .ok_or_else(|| ProbeError::ContentRange("missing Content-Range".into()))?;
+            if raw.trim().starts_with("bytes */") {
+                return Err(ProbeError::ContentRange(raw));
+            }
             let range =
                 parse_content_range(&raw).ok_or_else(|| ProbeError::ContentRange(raw.clone()))?;
             if range.start != 0 {

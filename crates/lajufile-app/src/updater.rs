@@ -184,25 +184,49 @@ pub fn select_checksums_asset(assets: &[ReleaseAsset]) -> Option<&ReleaseAsset> 
 }
 
 pub fn parse_sha256_manifest_entry(manifest: &str, asset_name: &str) -> Option<String> {
-    for line in manifest.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            continue;
-        }
-        let mut parts = trimmed.splitn(2, char::is_whitespace);
-        let (Some(digest), Some(file)) = (parts.next(), parts.next()) else {
-            continue;
-        };
-        let digest = digest.trim();
-        let file = file.trim_start();
-        let file = file.strip_prefix('*').unwrap_or(file);
-        let file = file.strip_prefix("./").unwrap_or(file);
-        if digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()) && file == asset_name
+    lajufile_core::checksum::parse_sha256_manifest_entry(manifest, asset_name)
+}
+
+#[cfg(windows)]
+fn authenticode_thumbprint(path: &Path) -> Option<String> {
+    let mut cmd = std::process::Command::new("powershell.exe");
+    crate::tools::no_window(&mut cmd);
+    cmd.env("LAJU_SIG_PATH", path)
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "$s = Get-AuthenticodeSignature -LiteralPath $env:LAJU_SIG_PATH; if ($s.Status -eq 'Valid' -and $s.SignerCertificate) { $s.SignerCertificate.Thumbprint }",
+        ])
+        .stdin(std::process::Stdio::null());
+    let out = cmd.output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let tp = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (!tp.is_empty()).then_some(tp)
+}
+
+fn verify_authenticode_if_current_signed(downloaded_path: &Path) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        if let Ok(current_exe) = std::env::current_exe()
+            && let Some(expected_thumbprint) = authenticode_thumbprint(&current_exe)
         {
-            return Some(digest.to_ascii_lowercase());
+            let actual = authenticode_thumbprint(downloaded_path);
+            if !actual
+                .as_deref()
+                .is_some_and(|tp| tp.eq_ignore_ascii_case(&expected_thumbprint))
+            {
+                return Err(
+                    "Downloaded installer failed Authenticode signature verification".to_string(),
+                );
+            }
         }
     }
-    None
+    #[cfg(not(windows))]
+    let _ = downloaded_path;
+    Ok(())
 }
 
 pub fn verify_downloaded_installer(path: &Path, expected_sha256: &str) -> Result<(), String> {
@@ -211,6 +235,7 @@ pub fn verify_downloaded_installer(path: &Path, expected_sha256: &str) -> Result
     if !actual_sha256.eq_ignore_ascii_case(expected_sha256) {
         return Err("Downloaded installer failed SHA-256 verification".to_string());
     }
+    verify_authenticode_if_current_signed(path)?;
     if cfg!(windows) {
         let bytes = fs::read(path).map_err(|e| format!("Read installer failed: {e}"))?;
         if !bytes.starts_with(b"MZ") || crate::installer::parse_payload(&bytes).is_err() {
@@ -266,6 +291,17 @@ pub fn spawn_check(tx: mpsc::Sender<UpdateEvent>, proxy_url: Option<String>) {
     });
 }
 
+fn validate_github_release_page_url(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if let Ok(url) = reqwest::Url::parse(trimmed)
+        && url.scheme() == "https"
+        && url.host_str().is_some_and(|h| h.eq_ignore_ascii_case("github.com"))
+    {
+        return url.to_string();
+    }
+    GITHUB_RELEASES_PAGE.to_string()
+}
+
 async fn fetch_latest_release(proxy_url: Option<&str>) -> Result<UpdateCheck, String> {
     let url = validate_update_download_url(GITHUB_LATEST_API)?;
     let client = build_update_client(Duration::from_secs(20), proxy_url)?;
@@ -293,11 +329,7 @@ async fn fetch_latest_release(proxy_url: Option<&str>) -> Result<UpdateCheck, St
     let checksums_url = select_checksums_asset(&release.assets)
         .and_then(|a| validate_update_download_url(&a.browser_download_url).ok())
         .map(|u| u.to_string());
-    let release_url = if release.html_url.is_empty() {
-        GITHUB_RELEASES_PAGE.to_string()
-    } else {
-        release.html_url
-    };
+    let release_url = validate_github_release_page_url(&release.html_url);
     let notes = release
         .body
         .unwrap_or_default()
@@ -410,7 +442,11 @@ async fn download_installer(
         .error_for_status()
         .map_err(|e| format!("Download failed: {e}"))?;
 
+    const MAX_INSTALLER_BYTES: u64 = 512 * 1024 * 1024;
     let total = resp.content_length();
+    if total.is_some_and(|len| len > MAX_INSTALLER_BYTES) {
+        return Err("Installer exceeds maximum allowed download size".to_string());
+    }
     let mut file = fs::File::create(&part).map_err(|e| format!("Temp file error: {e}"))?;
     let mut downloaded = 0_u64;
     let mut last_send = Instant::now();
@@ -419,9 +455,14 @@ async fn download_installer(
         .await
         .map_err(|e| format!("Download stream error: {e}"))?
     {
+        downloaded = downloaded.saturating_add(chunk.len() as u64);
+        if downloaded > MAX_INSTALLER_BYTES {
+            drop(file);
+            let _ = fs::remove_file(&part);
+            return Err("Installer exceeded maximum allowed download size".to_string());
+        }
         file.write_all(&chunk)
             .map_err(|e| format!("Write error: {e}"))?;
-        downloaded = downloaded.saturating_add(chunk.len() as u64);
         if last_send.elapsed() >= Duration::from_millis(80) {
             let _ = tx.send(UpdateEvent::DownloadProgress { downloaded, total });
             last_send = Instant::now();
@@ -684,5 +725,33 @@ cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  other.dmg
 
         fs::write(dir.path().join("AppxManifest.xml"), b"<Package/>").unwrap();
         assert!(is_msix_exe_path(&standalone));
+    }
+
+    #[test]
+    fn release_page_url_must_be_https_github() {
+        assert_eq!(
+            validate_github_release_page_url(
+                "https://github.com/nuellpr/LajuFile/releases/tag/v2.0.3"
+            ),
+            "https://github.com/nuellpr/LajuFile/releases/tag/v2.0.3"
+        );
+        assert_eq!(
+            validate_github_release_page_url("https://evil.example/phish"),
+            GITHUB_RELEASES_PAGE
+        );
+        assert_eq!(
+            validate_github_release_page_url("http://github.com/nuellpr/LajuFile"),
+            GITHUB_RELEASES_PAGE
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn authenticode_check_handles_unsigned_binaries() {
+        let dir = tempfile::tempdir().unwrap();
+        let unsigned = dir.path().join("unsigned.exe");
+        fs::write(&unsigned, b"MZnot-signed").unwrap();
+        assert_eq!(authenticode_thumbprint(&unsigned), None);
+        assert!(verify_authenticode_if_current_signed(&unsigned).is_ok());
     }
 }

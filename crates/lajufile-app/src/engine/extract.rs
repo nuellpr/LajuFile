@@ -216,7 +216,7 @@ fn inspect_zipinfo_line(line: &str) -> Result<Option<u64>, String> {
             let size = parts
                 .get(3)
                 .and_then(|s| s.parse::<u64>().ok())
-                .unwrap_or(0);
+                .ok_or_else(|| format!("Unparseable ZIP entry size in zipinfo line: {trimmed}"))?;
             Ok(Some(size))
         }
         b'l' | b'h' => Err("Blocked ZIP containing symlink/hardlink entries".to_string()),
@@ -255,6 +255,8 @@ fn validate_tar_listing(archive: &Path) -> Result<(), String> {
         .len();
 
     let mut names_cmd = Command::new("tar");
+    #[cfg(target_os = "linux")]
+    names_cmd.arg("--force-local");
     names_cmd.arg("-tf").arg(archive);
     crate::tools::no_window(&mut names_cmd);
     let names_out = names_cmd
@@ -265,8 +267,8 @@ fn validate_tar_listing(archive: &Path) -> Result<(), String> {
     }
     let mut entry_count = 0usize;
     for line in String::from_utf8_lossy(&names_out.stdout).lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
+        let entry = line.trim_end_matches('\r');
+        if entry.is_empty() {
             continue;
         }
         entry_count += 1;
@@ -275,12 +277,14 @@ fn validate_tar_listing(archive: &Path) -> Result<(), String> {
                 "Blocked archive with too many entries (>{MAX_ARCHIVE_ENTRIES})"
             ));
         }
-        if !is_safe_archive_entry(trimmed) {
-            return Err(format!("Blocked unsafe archive entry: {trimmed}"));
+        if !is_safe_archive_entry(entry) {
+            return Err(format!("Blocked unsafe archive entry: {entry}"));
         }
     }
 
     let mut verbose_cmd = Command::new("tar");
+    #[cfg(target_os = "linux")]
+    verbose_cmd.arg("--force-local");
     verbose_cmd.arg("-tvf").arg(archive).env("LC_ALL", "C");
     crate::tools::no_window(&mut verbose_cmd);
     let verbose_out = verbose_cmd
@@ -310,8 +314,8 @@ fn validate_zip_listing_unix(archive: &Path) -> Result<(), String> {
     }
     let mut entry_count = 0usize;
     for line in String::from_utf8_lossy(&out.stdout).lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
+        let entry = line.trim_end_matches('\r');
+        if entry.is_empty() {
             continue;
         }
         entry_count += 1;
@@ -320,8 +324,8 @@ fn validate_zip_listing_unix(archive: &Path) -> Result<(), String> {
                 "Blocked ZIP with too many entries (>{MAX_ARCHIVE_ENTRIES})"
             ));
         }
-        if !is_safe_archive_entry(trimmed) {
-            return Err(format!("Blocked unsafe ZIP entry: {trimmed}"));
+        if !is_safe_archive_entry(entry) {
+            return Err(format!("Blocked unsafe ZIP entry: {entry}"));
         }
     }
     let verbose = Command::new("unzip")
@@ -372,6 +376,8 @@ pub fn extract_archive_safely(archive: &Path) -> Result<PathBuf, String> {
     let status = match kind {
         ArchiveKind::Tar => {
             let mut cmd = Command::new("tar");
+            #[cfg(target_os = "linux")]
+            cmd.arg("--force-local");
             #[cfg(unix)]
             cmd.args(["--no-same-owner", "--no-same-permissions"]);
             cmd.arg("-xf").arg(archive).arg("-C").arg(&dest);
@@ -393,6 +399,8 @@ pub fn extract_archive_safely(archive: &Path) -> Result<PathBuf, String> {
             #[cfg(not(all(unix, not(target_os = "macos"))))]
             {
                 let mut cmd = Command::new("tar");
+                #[cfg(target_os = "linux")]
+                cmd.arg("--force-local");
                 #[cfg(unix)]
                 cmd.args(["--no-same-owner", "--no-same-permissions"]);
                 cmd.arg("-xf").arg(archive).arg("-C").arg(&dest);
@@ -626,5 +634,12 @@ mod tests {
 
         // Exceeding available disk space must be blocked.
         assert!(check_extract_budget(u64::MAX / 2, 1, u64::MAX, &probe).is_err());
+    }
+
+    #[test]
+    fn trailing_space_archive_entry_is_rejected_without_trimming() {
+        assert!(!is_safe_archive_entry("evil.exe "));
+        assert!(!is_safe_archive_entry("dir/file.txt."));
+        assert!(is_safe_archive_entry("dir/file.txt"));
     }
 }

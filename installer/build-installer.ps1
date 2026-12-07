@@ -36,7 +36,7 @@ try {
     $pkg = (Get-Content -Raw "$root\Cargo.toml" | Select-String 'version = "([^"]+)"').Matches[0].Groups[1].Value
     $outDir = "$root\dist"
     New-Item -ItemType Directory -Force -Path $outDir | Out-Null
-    $outExe = "$outDir\LajuFile-v$pkg-Windows-x64-Setup.exe"
+    $outExe = "$outDir\LajuFile-v$pkg-windows-x64-setup.exe"
 
     cargo build --release -p lajufile-app --bin lajufile --bin lajufile-setup
     if ($LASTEXITCODE -ne 0) { throw "Release build failed" }

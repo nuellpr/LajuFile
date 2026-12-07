@@ -9,3 +9,8 @@
 *.db-shm
 settings.json
 *.key
+*.pfx
+*.p12
+*.pem
+*.cer
+/.playwright-mcp/

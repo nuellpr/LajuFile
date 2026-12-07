@@ -85,14 +85,29 @@ try {
     & $makeappx pack /o /d $staging /p $outMsix
     if ($LASTEXITCODE -ne 0) { throw "makeappx pack failed" }
 
-    if ($PfxPath) {
-        $signtool = Find-WindowsKitTool "signtool.exe"
-        if (-not $signtool) { throw "signtool.exe not found for local signing." }
-        $signArgs = @("sign", "/fd", "SHA256", "/f", $PfxPath)
-        if ($PfxPassword) { $signArgs += @("/p", $PfxPassword) }
-        $signArgs += $outMsix
-        & $signtool @signArgs
-        if ($LASTEXITCODE -ne 0) { throw "signtool sign failed" }
+    $tempPfx = $null
+    try {
+        if (-not $PfxPath -and $env:WINDOWS_PFX_BASE64) {
+            $tempPfx = Join-Path ([System.IO.Path]::GetTempPath()) "lajufile-msix-$([guid]::NewGuid().ToString('N')).pfx"
+            [System.IO.File]::WriteAllBytes($tempPfx, [Convert]::FromBase64String($env:WINDOWS_PFX_BASE64))
+            $PfxPath = $tempPfx
+        }
+        if ($PfxPath) {
+            $signtool = Find-WindowsKitTool "signtool.exe"
+            if (-not $signtool) { throw "signtool.exe not found for MSIX signing." }
+            $ts = if ($env:WINDOWS_TIMESTAMP_URL) { $env:WINDOWS_TIMESTAMP_URL } else { "https://timestamp.digicert.com" }
+            $signArgs = @("sign", "/fd", "SHA256", "/tr", $ts, "/td", "SHA256", "/f", $PfxPath)
+            if ($PfxPassword) { $signArgs += @("/p", $PfxPassword) }
+            $signArgs += $outMsix
+            & $signtool @signArgs
+            if ($LASTEXITCODE -ne 0) { throw "signtool sign failed" }
+            & $signtool verify /pa $outMsix
+            if ($LASTEXITCODE -ne 0) { throw "signtool verify failed" }
+        }
+    } finally {
+        if ($tempPfx -and (Test-Path $tempPfx)) {
+            Remove-Item -Force $tempPfx -ErrorAction SilentlyContinue
+        }
     }
 
     $sizeMb = [Math]::Round((Get-Item $outMsix).Length / 1MB, 2)

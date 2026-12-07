@@ -246,6 +246,24 @@ async fn bridge_duplicate_returns_409() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn bridge_downloads_rejects_invalid_video_format() {
+    let server = start_server();
+    let (handle, _dir) = start_engine(0);
+    let port = bound_port(&handle);
+
+    let response = post_download(
+        port,
+        format!(
+            r#"{{"url":"{}/file.bin","video_format":"bv*;rm -rf /"}}"#,
+            server.base
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), reqwest::StatusCode::BAD_REQUEST);
+    handle.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn bridge_probe_failure_returns_422_without_record() {
     let server = start_server();
     let (handle, dir) = start_engine(0);

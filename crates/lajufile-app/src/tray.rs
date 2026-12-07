@@ -91,7 +91,10 @@ pub fn create(icon: &egui::IconData, ctx: &egui::Context, lang: &str) -> Option<
 
 impl Tray {
     pub fn poll(&self) -> Vec<TrayEvent> {
-        let mut events = self.events.lock().expect("tray event queue");
+        let mut events = self
+            .events
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         std::mem::take(&mut *events)
     }
 

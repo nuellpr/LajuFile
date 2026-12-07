@@ -35,6 +35,19 @@ pub fn is_scannable_executable(path: &Path) -> bool {
             | "jar"
             | "sh"
             | "appimage"
+            | "js"
+            | "jse"
+            | "vbe"
+            | "wsf"
+            | "wsh"
+            | "hta"
+            | "lnk"
+            | "reg"
+            | "com"
+            | "pif"
+            | "cpl"
+            | "iso"
+            | "img"
     )
 }
 
@@ -130,15 +143,21 @@ fn defender_scan_blocking(_path: &Path) -> ScanOutcome {
 }
 
 async fn lookup_virustotal_hash(
-    client: &reqwest::Client,
+    _client: &reqwest::Client,
     sha256: &str,
     api_key: &str,
 ) -> Result<ScanOutcome, String> {
+    const MAX_VT_BODY_BYTES: usize = 512 * 1024;
     let url = format!("https://www.virustotal.com/api/v3/files/{sha256}");
-    let resp = client
+    let no_redirect = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(15))
+        .build()
+        .map_err(|e| format!("VirusTotal HTTP client failed: {e}"))?;
+    let mut resp = no_redirect
         .get(&url)
         .header("x-apikey", api_key)
-        .timeout(Duration::from_secs(15))
         .send()
         .await
         .map_err(|e| format!("VirusTotal request failed: {e}"))?;
@@ -153,10 +172,18 @@ async fn lookup_virustotal_hash(
     if !resp.status().is_success() {
         return Err(format!("VirusTotal HTTP {}", resp.status().as_u16()));
     }
-    let body = resp
-        .text()
+    let mut buf = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
         .await
-        .map_err(|e| format!("VirusTotal read failed: {e}"))?;
+        .map_err(|e| format!("VirusTotal read failed: {e}"))?
+    {
+        if buf.len() + chunk.len() > MAX_VT_BODY_BYTES {
+            return Err("VirusTotal response exceeded maximum size".to_string());
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    let body = String::from_utf8(buf).map_err(|e| format!("VirusTotal UTF-8 error: {e}"))?;
     parse_virustotal_stats(&body)
 }
 

@@ -73,7 +73,7 @@ pub fn parse_github_release_url(raw: &str) -> Option<(String, String, Option<Str
     }
     let owner = segments[0].to_string();
     let repo = segments[1].trim_end_matches(".git").to_string();
-    if owner.is_empty() || repo.is_empty() {
+    if !is_safe_api_segment(&owner) || !is_safe_api_segment(&repo) {
         return None;
     }
     let tag = match segments.get(2).copied() {
@@ -82,7 +82,7 @@ pub fn parse_github_release_url(raw: &str) -> Option<(String, String, Option<Str
             None | Some("latest") if segments.len() <= 4 => None,
             Some("tag") => {
                 let t = segments.get(4).copied().filter(|s| !s.is_empty())?;
-                if segments.len() > 5 {
+                if segments.len() > 5 || !is_safe_api_segment(t) {
                     return None;
                 }
                 Some(t.to_string())
@@ -92,6 +92,32 @@ pub fn parse_github_release_url(raw: &str) -> Option<(String, String, Option<Str
         Some(_) => return None,
     };
     Some((owner, repo, tag))
+}
+
+fn is_safe_api_segment(seg: &str) -> bool {
+    if seg.is_empty() || seg == "." || seg == ".." || seg.contains(['/', '\\']) {
+        return false;
+    }
+    let lower = seg.to_ascii_lowercase();
+    !lower.contains("%2e") && !lower.contains("%2f") && !lower.contains("%5c")
+}
+
+async fn read_capped_text(mut resp: reqwest::Response, max_bytes: usize) -> Result<String, String> {
+    if resp.content_length().is_some_and(|len| len > max_bytes as u64) {
+        return Err("API response exceeded maximum size".to_string());
+    }
+    let mut buf = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| format!("Failed reading response: {e}"))?
+    {
+        if buf.len() + chunk.len() > max_bytes {
+            return Err("API response exceeded maximum size".to_string());
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    String::from_utf8(buf).map_err(|e| format!("Invalid UTF-8 response: {e}"))
 }
 
 pub fn parse_civitai_model_url(raw: &str) -> Option<(String, Option<String>)> {
@@ -146,28 +172,13 @@ fn is_checksum_manifest_name(name: &str) -> bool {
 }
 
 pub fn parse_sha256_checksums_text(manifest: &str) -> HashMap<String, String> {
-    let mut map = HashMap::new();
-    for line in manifest.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            continue;
-        }
-        let mut parts = trimmed.splitn(2, char::is_whitespace);
-        let (Some(digest), Some(file)) = (parts.next(), parts.next()) else {
-            continue;
-        };
-        let digest = digest.trim();
-        let file = file.trim_start().trim_start_matches('*');
-        let file = file.strip_prefix("./").unwrap_or(file).trim();
-        let file_base = file.rsplit(['/', '\\']).next().unwrap_or(file);
-        if digest.len() == 64
-            && digest.bytes().all(|b| b.is_ascii_hexdigit())
-            && !file_base.is_empty()
-        {
-            map.insert(file_base.to_string(), digest.to_ascii_lowercase());
-        }
-    }
-    map
+    lajufile_core::checksum::parse_sha256_manifest(manifest)
+        .into_iter()
+        .filter_map(|(file, digest)| {
+            let file_base = file.rsplit(['/', '\\']).next().unwrap_or(&file);
+            (!file_base.is_empty()).then(|| (file_base.to_string(), digest))
+        })
+        .collect()
 }
 
 fn github_asset_rank_for(name: &str, os: &str, arch: &str) -> u8 {
@@ -379,10 +390,7 @@ pub async fn list_source_files(
                     resp.status().as_u16()
                 ));
             }
-            let body = resp
-                .text()
-                .await
-                .map_err(|e| format!("Failed reading GitHub response: {e}"))?;
+            let body = read_capped_text(resp, 2 * 1024 * 1024).await?;
 
             let mut checksums_map = HashMap::new();
             if let Ok(doc) = serde_json::from_str::<serde_json::Value>(&body)
@@ -401,7 +409,7 @@ pub async fn list_source_files(
                 if let Some(url) = manifest_url
                     && let Ok(cs_resp) = client.get(&url).send().await
                     && cs_resp.status().is_success()
-                    && let Ok(text) = cs_resp.text().await
+                    && let Ok(text) = read_capped_text(cs_resp, 256 * 1024).await
                 {
                     checksums_map = parse_sha256_checksums_text(&text);
                 }
@@ -435,10 +443,7 @@ pub async fn list_source_files(
                     resp.status().as_u16()
                 ));
             }
-            let body = resp
-                .text()
-                .await
-                .map_err(|e| format!("Failed reading Civitai response: {e}"))?;
+            let body = read_capped_text(resp, 2 * 1024 * 1024).await?;
             parse_civitai_model_json(&body, version_id.as_deref())
         }
     }

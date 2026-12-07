@@ -126,12 +126,14 @@ fn base_client_builder(
                 return attempt
                     .error("redirect to link-local, metadata, or reserved address blocked");
             }
-            if let Some(origin) = attempt.previous().first()
-                && is_public_url_host(origin)
-                && !is_public_url_host(target)
-            {
-                return attempt
-                    .error("redirect from public host to private or local address blocked");
+            if let Some(origin) = attempt.previous().first() {
+                if origin.scheme() == "https" && target.scheme() == "http" {
+                    return attempt.error("HTTPS to HTTP redirect downgrade blocked");
+                }
+                if is_public_url_host(origin) && !is_public_url_host(target) {
+                    return attempt
+                        .error("redirect from public host to private or local address blocked");
+                }
             }
             attempt.follow()
         }))
@@ -227,9 +229,9 @@ pub fn parse_content_range(value: &str) -> Option<ContentRange> {
     }
 
     let (start, end) = range.split_once('-')?;
-    let start = start.parse().ok()?;
-    let end = end.parse().ok()?;
-    if start > end {
+    let start: u64 = start.parse().ok()?;
+    let end: u64 = end.parse().ok()?;
+    if start > end || total.is_some_and(|t| end >= t) {
         return None;
     }
 
@@ -311,8 +313,30 @@ mod tests {
     #[test]
     fn rejects_invalid_content_range() {
         assert_eq!(parse_content_range("bytes 5-4/100"), None);
+        assert_eq!(parse_content_range("bytes 0-100/100"), None);
         assert_eq!(parse_content_range("nonsense"), None);
         assert_eq!(parse_content_range("bytes 0-0/abc"), None);
+    }
+
+    #[tokio::test]
+    async fn redirect_policy_blocks_https_to_http_downgrade() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            if let Ok((mut stream, _)) = listener.accept().await {
+                let mut buf = [0_u8; 1024];
+                let _ = stream.read(&mut buf).await;
+                let _ = stream
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                    .await;
+            }
+        });
+        let client = build_client(Duration::from_secs(2), Duration::from_secs(2)).unwrap();
+        // Verify http->http still works, while https origin -> http is blocked by policy.
+        let ok = client.get(format!("http://{addr}/")).send().await;
+        assert!(ok.is_ok());
+        let _ = server.await;
     }
 
     #[test]

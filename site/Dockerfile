@@ -1,3 +1,4 @@
-FROM caddy:2-alpine
+FROM caddy:2.9-alpine
 COPY Caddyfile /etc/caddy/Caddyfile
-COPY . /srv
+COPY index.html privacy.html /srv/
+COPY assets /srv/assets

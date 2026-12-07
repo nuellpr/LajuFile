@@ -244,6 +244,7 @@ fn sha256_file_cng(path: &Path) -> Option<io::Result<String>> {
     loop {
         let n = match file.read(&mut buf) {
             Ok(n) => n,
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
             Err(err) => return Some(Err(err)),
         };
         if n == 0 {
@@ -271,7 +272,11 @@ fn sha256_file_portable(path: &Path) -> io::Result<String> {
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 512 * 1024];
     loop {
-        let n = file.read(&mut buf)?;
+        let n = match file.read(&mut buf) {
+            Ok(n) => n,
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+            Err(err) => return Err(err),
+        };
         if n == 0 {
             break;
         }
@@ -286,6 +291,33 @@ pub fn sha256_file(path: &Path) -> io::Result<String> {
         return res;
     }
     sha256_file_portable(path)
+}
+
+/// Parses a `SHA256SUMS`-style manifest into a `filename -> lowercase_hex` map.
+pub fn parse_sha256_manifest(manifest: &str) -> std::collections::HashMap<String, String> {
+    let mut map = std::collections::HashMap::new();
+    for line in manifest.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let mut parts = trimmed.splitn(2, char::is_whitespace);
+        let (Some(digest), Some(file)) = (parts.next(), parts.next()) else {
+            continue;
+        };
+        let digest = digest.trim();
+        let file = file.trim_start().trim_start_matches('*');
+        let file = file.strip_prefix("./").unwrap_or(file).trim();
+        if digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()) && !file.is_empty() {
+            map.insert(file.to_string(), digest.to_ascii_lowercase());
+        }
+    }
+    map
+}
+
+/// Looks up the SHA-256 hex digest for `asset_name` in a `SHA256SUMS` manifest.
+pub fn parse_sha256_manifest_entry(manifest: &str, asset_name: &str) -> Option<String> {
+    parse_sha256_manifest(manifest).remove(asset_name)
 }
 
 /// Normalizes user-pasted checksum text (strips `sha256:` prefixes or `.sha256` trailing filenames).
@@ -370,5 +402,25 @@ mod tests {
             sha256_file(&large).unwrap(),
             sha256_file_portable(&large).unwrap()
         );
+    }
+
+    #[test]
+    fn parse_sha256_manifest_handles_prefixes_comments_and_case() {
+        let manifest = "\
+# comment
+invalid-line
+0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF *./LajuFile.exe
+fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210  dir/tool.zip
+";
+        let map = parse_sha256_manifest(manifest);
+        assert_eq!(
+            map.get("LajuFile.exe").map(String::as_str),
+            Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+        );
+        assert_eq!(
+            parse_sha256_manifest_entry(manifest, "dir/tool.zip").as_deref(),
+            Some("fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210")
+        );
+        assert_eq!(parse_sha256_manifest_entry(manifest, "missing.zip"), None);
     }
 }

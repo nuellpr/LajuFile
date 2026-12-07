@@ -748,12 +748,7 @@ impl EngineState {
     }
 
     pub(super) fn update_settings(&mut self, mut settings: Settings) {
-        settings.max_concurrent = settings.max_concurrent.clamp(1, 10);
-        settings.max_connections = settings.max_connections.clamp(1, 32);
-        settings.global_speed_limit_kbps = settings.global_speed_limit_kbps.min(1_000_000);
-        settings.auto_throttle_kbps = settings.auto_throttle_kbps.min(1_000_000);
-        settings.bridge_port = settings.bridge_port.clamp(1024, 65_535);
-        settings.proxy_url = settings.proxy_url.trim().to_string();
+        settings.clamp_in_place();
         settings.peak_speed_bps = settings.peak_speed_bps.max(self.settings.peak_speed_bps);
         settings.last_update_check_ms = settings
             .last_update_check_ms

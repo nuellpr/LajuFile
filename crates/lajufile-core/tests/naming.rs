@@ -155,3 +155,14 @@ fn dedupes_inside_deep_directory_within_path_budget() {
     assert!(second_name.contains(" (1)"), "got {second_name}");
     assert!(second.as_os_str().to_string_lossy().chars().count() <= 250);
 }
+
+#[test]
+fn dedupe_path_neutralizes_traversal_and_absolute_inputs() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dedupe_path(dir.path(), "../../evil.exe");
+    assert_eq!(out.parent().unwrap(), dir.path());
+    assert_eq!(out.file_name().unwrap().to_str().unwrap(), ".._.._evil.exe");
+
+    let out_temp = temp_path_for(&out);
+    assert!(out_temp.as_os_str().to_string_lossy().ends_with(".lajufile"));
+}

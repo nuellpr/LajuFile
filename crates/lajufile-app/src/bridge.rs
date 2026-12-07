@@ -313,6 +313,18 @@ async fn downloads(
         )
     })?;
     let request: BridgeAddRequest = serde_json::from_slice(&body).map_err(|_| invalid_body())?;
+    if let Some(selector) = request
+        .video_format
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        && !lajufile_core::video::is_valid_video_selector(selector)
+    {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "invalid video_format" })),
+        ));
+    }
     queue_add(&state, request).await
 }
 
@@ -491,7 +503,11 @@ fn authorize(
     }
 }
 
-pub fn health_check(port: u16, timeout: Duration) -> Result<(), String> {
+pub(crate) fn send_loopback_http_status(
+    port: u16,
+    request: &str,
+    timeout: Duration,
+) -> Result<u16, String> {
     let address = SocketAddr::from(([127, 0, 0, 1], port));
     let mut stream = TcpStream::connect_timeout(&address, timeout)
         .map_err(|error| format!("connect failed: {error}"))?;
@@ -502,22 +518,74 @@ pub fn health_check(port: u16, timeout: Duration) -> Result<(), String> {
         .set_write_timeout(Some(timeout))
         .map_err(|error| format!("write timeout: {error}"))?;
     stream
-        .write_all(
-            format!("GET /health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n")
-                .as_bytes(),
-        )
+        .write_all(request.as_bytes())
         .map_err(|error| format!("request failed: {error}"))?;
-    let mut buffer = [0u8; 64];
-    let read = stream
-        .read(&mut buffer)
-        .map_err(|error| format!("response failed: {error}"))?;
-    let status = String::from_utf8_lossy(&buffer[..read]);
-    let mut parts = status.split_whitespace();
+
+    let mut buffer = Vec::with_capacity(128);
+    let mut chunk = [0u8; 256];
+    while buffer.len() < 4096 {
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                let take = n.min(4096 - buffer.len());
+                buffer.extend_from_slice(&chunk[..take]);
+                if buffer.windows(2).any(|w| w == b"\r\n") {
+                    break;
+                }
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(format!("response failed: {error}")),
+        }
+    }
+
+    let status_line = String::from_utf8_lossy(&buffer);
+    let first_line = status_line.split("\r\n").next().unwrap_or_default();
+    let mut parts = first_line.split_whitespace();
     let protocol = parts.next().unwrap_or_default();
     let code = parts.next().unwrap_or_default();
-    if protocol.starts_with("HTTP/") && code == "200" {
+    if protocol.starts_with("HTTP/")
+        && let Ok(parsed) = code.parse::<u16>()
+    {
+        return Ok(parsed);
+    }
+    Err(format!("unexpected HTTP response: {first_line:?}"))
+}
+
+pub fn health_check(port: u16, timeout: Duration) -> Result<(), String> {
+    let req = format!("GET /health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+    let code = send_loopback_http_status(port, &req, timeout)?;
+    if code == 200 {
         Ok(())
     } else {
-        Err(format!("unexpected health response: {status:?}"))
+        Err(format!("unexpected health response status: {code}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use std::net::TcpListener;
+
+    #[test]
+    fn send_loopback_http_status_handles_fragmented_tcp_status_line() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut req_buf = [0u8; 256];
+            let _ = stream.read(&mut req_buf);
+            let _ = stream.write_all(b"HTTP/1.1 ");
+            let _ = stream.flush();
+            std::thread::sleep(Duration::from_millis(20));
+            let _ = stream.write_all(b"200 OK\r\nContent-Length: 0\r\n\r\n");
+            let _ = stream.flush();
+        });
+
+        let req =
+            format!("GET /health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+        let code = send_loopback_http_status(port, &req, Duration::from_secs(2)).unwrap();
+        assert_eq!(code, 200);
+        server.join().unwrap();
     }
 }

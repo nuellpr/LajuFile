@@ -610,8 +610,7 @@ fn is_trusted_tool_host(domain: &str) -> bool {
             | "gyan.dev"
             | "www.gyan.dev"
             | "ffmpeg.martin-riedl.de"
-            | "microsoftedge.microsoft.com"
-    ) || host.ends_with(".githubusercontent.com")
+    )
 }
 
 pub fn validate_tool_https_url(raw: &str) -> Result<reqwest::Url, String> {
@@ -723,13 +722,22 @@ async fn download_verified(
         .error_for_status()
         .map_err(|error| format!("download {raw_url}: {error}"))?;
 
+    const MAX_TOOL_BYTES: u64 = 512 * 1024 * 1024;
+    if resp.content_length().is_some_and(|len| len > MAX_TOOL_BYTES) {
+        return Err(format!("tool {raw_url} exceeds maximum allowed size"));
+    }
     let file = std::fs::File::create(&part).map_err(|error| format!("create {part:?}: {error}"))?;
     let mut writer = std::io::BufWriter::new(file);
+    let mut downloaded = 0_u64;
     while let Some(chunk) = resp
         .chunk()
         .await
         .map_err(|error| format!("stream {raw_url}: {error}"))?
     {
+        downloaded = downloaded.saturating_add(chunk.len() as u64);
+        if downloaded > MAX_TOOL_BYTES {
+            return Err(format!("tool {raw_url} exceeded maximum allowed size"));
+        }
         writer
             .write_all(&chunk)
             .map_err(|error| format!("write {part:?}: {error}"))?;
@@ -917,7 +925,9 @@ fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210 *deno-x86_64-pc
         assert!(validate_tool_https_url(FFMPEG_SHA256_URL).is_ok());
         assert!(validate_tool_https_url(DENO_ZIP_URL).is_ok());
         assert!(validate_tool_https_url(DENO_SHA256_URL).is_ok());
-        assert!(validate_tool_https_url(EDGE_ADDONS_STORE_URL).is_ok());
+        assert!(EDGE_ADDONS_STORE_URL.starts_with("https://"));
+        assert!(validate_tool_https_url("https://raw.githubusercontent.com/user/repo/main/tool.exe").is_err());
+        assert!(validate_tool_https_url("https://microsoftedge.microsoft.com/addons").is_err());
         assert!(validate_tool_https_url("http://example.com/ffmpeg.zip").is_err());
         assert!(validate_tool_https_url("https://evil.example/yt-dlp.exe").is_err());
         assert!(validate_tool_https_url("https://127.0.0.1/yt-dlp.exe").is_err());

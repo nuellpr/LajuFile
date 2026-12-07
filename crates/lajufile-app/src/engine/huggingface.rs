@@ -55,18 +55,34 @@ pub fn parse_hf_repo_url(raw: &str) -> Option<(String, String)> {
     ) {
         return None;
     }
+    if !is_safe_hf_segment(segments[0]) || !is_safe_hf_segment(segments[1]) {
+        return None;
+    }
     let repo_id = format!("{}/{}", segments[0], segments[1]);
     let revision = match segments.get(2).copied() {
         None => "main".to_string(),
-        Some("tree") => segments
-            .get(3)
-            .copied()
-            .filter(|s| !s.is_empty())
-            .unwrap_or("main")
-            .to_string(),
+        Some("tree") => {
+            let rev = segments
+                .get(3)
+                .copied()
+                .filter(|s| !s.is_empty())
+                .unwrap_or("main");
+            if !is_safe_hf_segment(rev) {
+                return None;
+            }
+            rev.to_string()
+        }
         Some(_) => return None,
     };
     Some((repo_id, revision))
+}
+
+fn is_safe_hf_segment(seg: &str) -> bool {
+    if seg.is_empty() || seg == "." || seg == ".." || seg.contains(['/', '\\']) {
+        return false;
+    }
+    let lower = seg.to_ascii_lowercase();
+    !lower.contains("%2e") && !lower.contains("%2f") && !lower.contains("%5c")
 }
 
 fn encode_repo_path(path: &str) -> String {
@@ -174,10 +190,22 @@ pub async fn list_repo_files(
     if !status.is_success() {
         return Err(format!("HuggingFace API returned HTTP {}", status.as_u16()));
     }
-    let body = resp
-        .text()
+    if resp.content_length().is_some_and(|len| len > 2 * 1024 * 1024) {
+        return Err("HuggingFace API response exceeded maximum size".to_string());
+    }
+    let mut buf = Vec::new();
+    let mut resp = resp;
+    while let Some(chunk) = resp
+        .chunk()
         .await
-        .map_err(|e| format!("Failed reading HuggingFace response: {e}"))?;
+        .map_err(|e| format!("Failed reading HuggingFace response: {e}"))?
+    {
+        if buf.len() + chunk.len() > 2 * 1024 * 1024 {
+            return Err("HuggingFace API response exceeded maximum size".to_string());
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    let body = String::from_utf8(buf).map_err(|e| format!("HuggingFace UTF-8 error: {e}"))?;
     let files = parse_tree_json(repo_id, revision, &body)?;
     if files.is_empty() {
         return Err("No downloadable model files found in repository.".to_string());

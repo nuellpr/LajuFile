@@ -13,13 +13,16 @@ pub enum FolderChoice {
     Cancel,
 }
 
-#[derive(Debug, Clone)]
+type ReloadResult = (PathBuf, Result<Vec<PathBuf>, String>);
+
+#[derive(Debug)]
 pub struct FolderPicker {
     current: PathBuf,
     entries: Vec<PathBuf>,
     roots: Vec<PathBuf>,
     error: Option<String>,
     new_name: String,
+    pending_reload: Option<std::sync::mpsc::Receiver<ReloadResult>>,
 }
 
 impl FolderPicker {
@@ -30,6 +33,7 @@ impl FolderPicker {
             roots: roots(),
             error: None,
             new_name: String::new(),
+            pending_reload: None,
         };
         picker.reload();
         picker
@@ -66,19 +70,46 @@ impl FolderPicker {
     }
 
     fn reload(&mut self) {
-        match visible_dirs(&self.current) {
-            Ok(entries) => {
-                self.entries = entries;
-                self.error = None;
+        let target = self.current.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.pending_reload = Some(rx);
+        std::thread::spawn(move || {
+            let res = visible_dirs(&target);
+            let _ = tx.send((target, res));
+        });
+    }
+
+    fn poll_reload(&mut self, ctx: &egui::Context) {
+        let Some(rx) = &self.pending_reload else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok((path, res)) => {
+                self.pending_reload = None;
+                if path == self.current {
+                    match res {
+                        Ok(entries) => {
+                            self.entries = entries;
+                            self.error = None;
+                        }
+                        Err(error) => {
+                            self.entries.clear();
+                            self.error = Some(error);
+                        }
+                    }
+                }
             }
-            Err(error) => {
-                self.entries.clear();
-                self.error = Some(error);
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(50));
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.pending_reload = None;
             }
         }
     }
 
     pub fn show(&mut self, ctx: &egui::Context, dark: bool) -> Option<FolderChoice> {
+        self.poll_reload(ctx);
         let sp = SettingsPalette::from_dark(dark);
         let style = ctx.style_of(if dark {
             egui::Theme::Dark
@@ -485,9 +516,10 @@ pub fn path_breadcrumbs(path: &Path) -> Vec<(String, PathBuf)> {
 pub fn roots() -> Vec<PathBuf> {
     #[cfg(windows)]
     {
-        ('A'..='Z')
-            .map(|letter| PathBuf::from(format!("{letter}:\\")))
-            .filter(|path| path.exists())
+        let mask = unsafe { windows_sys::Win32::Storage::FileSystem::GetLogicalDrives() };
+        (0u32..26)
+            .filter(|i| (mask & (1 << i)) != 0)
+            .map(|i| PathBuf::from(format!("{}:\\", (b'A' + i as u8) as char)))
             .collect()
     }
     #[cfg(not(windows))]
@@ -551,5 +583,11 @@ mod tests {
             crumbs.last().unwrap().1,
             Path::new("/tmp/lajufile/downloads")
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_roots_returns_logical_drives() {
+        assert!(!roots().is_empty());
     }
 }

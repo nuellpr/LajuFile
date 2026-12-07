@@ -512,3 +512,40 @@ async fn resume_succeeds_after_dynamic_split_produces_non_sequential_indices() {
     assert_eq!(std::fs::read(&final_path).unwrap(), payload);
     assert!(!temp.exists());
 }
+
+#[tokio::test]
+async fn resume_succeeds_when_segment_zero_has_no_progress() {
+    let base = start_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let temp = dir.path().join("seg0-empty.bin.lajufile");
+    let final_path = dir.path().join("seg0-empty.bin");
+    let payload = seg_payload();
+    let size = payload.len() as u64;
+
+    let mut segs = segments();
+    let seg1_done = 128 * 1024;
+    segs[1].done = seg1_done;
+
+    // Preallocate temp with zeroes in segment 0 and valid bytes only in segment 1.
+    let mut disk = vec![0_u8; payload.len()];
+    let s1 = segs[1].start as usize;
+    disk[s1..s1 + seg1_done as usize].copy_from_slice(&payload[s1..s1 + seg1_done as usize]);
+    std::fs::write(&temp, &disk).unwrap();
+
+    let resume_spec = spec(
+        &base,
+        "/seg",
+        temp.clone(),
+        final_path.clone(),
+        segs,
+        Vec::new(),
+        None,
+    );
+    let outcome = download_segmented(&client(), &resume_spec, |_, _, _| {})
+        .await
+        .unwrap();
+
+    assert_eq!(outcome.bytes, size);
+    assert_eq!(std::fs::read(&final_path).unwrap(), payload);
+    assert!(!temp.exists());
+}

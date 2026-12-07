@@ -19,6 +19,7 @@ if [[ "$OS_NAME" == "Darwin" ]]; then
   fi
   DMG_OUT="dist/LajuFile-${TAG}-macos-${ARCH_TAG}-setup.dmg"
   STAGE="$(mktemp -d)"
+  trap 'rm -rf "$STAGE"' EXIT
   APP_BUNDLE="$STAGE/LajuFile Setup.app"
 
   mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
