@@ -255,7 +255,10 @@ pub fn parse_sha256_manifest_entry(manifest: &str, asset_name: &str) -> Option<S
 fn authenticode_thumbprint(path: &Path) -> Result<Option<String>, String> {
     let mut cmd = std::process::Command::new("powershell.exe");
     crate::tools::no_window(&mut cmd);
-    cmd.env("LAJU_SIG_PATH", path)
+    // Clear inherited PSModulePath (e.g. from pwsh 7) so Windows PowerShell 5.1 loads
+    // its built-in Microsoft.PowerShell.Security module cleanly.
+    cmd.env_remove("PSModulePath")
+        .env("LAJU_SIG_PATH", path)
         .args([
             "-NoProfile",
             "-NonInteractive",
@@ -269,8 +272,9 @@ fn authenticode_thumbprint(path: &Path) -> Result<Option<String>, String> {
         .output()
         .map_err(|e| format!("Authenticode check failed to run PowerShell: {e}"))?;
     if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
         return Err(format!(
-            "Authenticode check exited with status {}",
+            "Authenticode check exited with status {} ({stderr})",
             out.status
         ));
     }

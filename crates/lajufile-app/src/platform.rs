@@ -679,7 +679,17 @@ mod tests {
         let first = acquire_unix_lock(&lock_path).expect("first lock should succeed");
         assert!(acquire_unix_lock(&lock_path).unwrap_err());
         drop(first);
-        assert!(acquire_unix_lock(&lock_path).is_ok());
+        // Retry briefly in case a parallel test forked a child process before `drop(first)`
+        // that hasn't completed `exec()` (CLOEXEC) yet on macOS.
+        let mut reacquired = false;
+        for _ in 0..20 {
+            if acquire_unix_lock(&lock_path).is_ok() {
+                reacquired = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(reacquired, "lock should be re-acquirable after drop");
     }
 
     #[test]
