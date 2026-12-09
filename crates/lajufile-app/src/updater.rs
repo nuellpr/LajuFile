@@ -259,8 +259,10 @@ fn authenticode_thumbprint(path: &Path) -> Result<Option<String>, String> {
         .args([
             "-NoProfile",
             "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
             "-Command",
-            "$s = Get-AuthenticodeSignature -LiteralPath $env:LAJU_SIG_PATH; if ($s.Status -eq 'Valid' -and $s.SignerCertificate) { $s.SignerCertificate.Thumbprint }",
+            "try { $s = Get-AuthenticodeSignature -LiteralPath $env:LAJU_SIG_PATH -ErrorAction Stop; if ($s -and $s.Status -eq 'Valid' -and $s.SignerCertificate) { Write-Output $s.SignerCertificate.Thumbprint } } catch { }",
         ])
         .stdin(std::process::Stdio::null());
     let out = cmd
