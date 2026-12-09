@@ -802,6 +802,23 @@ impl EngineState {
         }
     }
 
+    pub(super) fn stop_active_for_exit(&mut self) {
+        let active: Vec<i64> = self.active.keys().copied().collect();
+        for id in active {
+            self.flush_segment_progress(id);
+            if let Some(mut download) = self.active.remove(&id) {
+                video::stop_video(&mut download.video);
+                if let Some(handle) = download.handle.take() {
+                    handle.abort();
+                }
+            }
+            self.clear_pending(id);
+            self.speeds.remove(&id);
+            self.progress.remove(&id);
+            self.last_persist.remove(&id);
+        }
+    }
+
     pub(super) fn shutdown(&mut self) {
         if self.peak_dirty {
             let _ = self.settings.save(&self.data_dir);
@@ -821,8 +838,10 @@ impl EngineState {
                 if let Some(handle) = download.handle.take() {
                     handle.abort();
                 }
-                let _ = self.store.update_status(id, DownloadStatus::Paused, None);
-                self.cache_dirty = true;
+                if !self.settings.auto_resume {
+                    let _ = self.store.update_status(id, DownloadStatus::Paused, None);
+                    self.cache_dirty = true;
+                }
             }
             self.clear_pending(id);
         }

@@ -68,7 +68,9 @@ async function persistCurrentSettings() {
 }
 
 async function save(event) {
-  event.preventDefault();
+  if (event && typeof event.preventDefault === "function") {
+    event.preventDefault();
+  }
   try {
     await persistCurrentSettings();
     setStatus("Saved. Changes apply immediately on the next download.", "ok");
@@ -120,7 +122,7 @@ document.addEventListener("DOMContentLoaded", () => {
   load().catch(() => setStatus("Could not load saved settings.", "bad"));
   $("optionsForm").addEventListener("submit", (event) => {
     event.preventDefault();
-    save().catch(() => {});
+    save(event).catch(() => {});
   });
   $("test").addEventListener("click", test);
   $("fileTypes").addEventListener("input", syncChips);

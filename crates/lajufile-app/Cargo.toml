@@ -17,7 +17,9 @@ path = "src/bin/lajufile-setup.rs"
 [dependencies]
 lajufile-core = { path = "../lajufile-core" }
 arboard.workspace = true
+ed25519-dalek.workspace = true
 eframe.workspace = true
+hex.workspace = true
 egui.workspace = true
 egui_extras.workspace = true
 tray-icon.workspace = true

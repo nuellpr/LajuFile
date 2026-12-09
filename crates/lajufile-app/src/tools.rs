@@ -434,10 +434,13 @@ pub fn install_tools_with_proxy(dir: &Path, proxy: Option<&str>) -> Result<(), S
         // tar refuses an extraction directory that does not exist yet.
         std::fs::create_dir_all(&extract)
             .map_err(|error| format!("create {extract:?}: {error}"))?;
-        run(
-            TAR_BIN,
-            &["-xf", path_arg(&archive)?, "-C", path_arg(&extract)?],
-        )?;
+        let mut tar_args: Vec<&str> = Vec::new();
+        #[cfg(target_os = "linux")]
+        tar_args.push("--force-local");
+        #[cfg(unix)]
+        tar_args.extend(["--no-same-owner", "--no-same-permissions"]);
+        tar_args.extend(["-xf", path_arg(&archive)?, "-C", path_arg(&extract)?]);
+        run(TAR_BIN, &tar_args)?;
 
         let found = find_file(&extract, FFMPEG).ok_or("ffmpeg not found in the archive")?;
         let ffmpeg = tool_path(dir, FFMPEG);
@@ -502,10 +505,13 @@ fn install_deno(
 
     #[cfg(any(windows, target_os = "macos"))]
     {
-        run(
-            TAR_BIN,
-            &["-xf", path_arg(&archive)?, "-C", path_arg(&extract)?],
-        )?;
+        let mut tar_args: Vec<&str> = Vec::new();
+        #[cfg(target_os = "linux")]
+        tar_args.push("--force-local");
+        #[cfg(unix)]
+        tar_args.extend(["--no-same-owner", "--no-same-permissions"]);
+        tar_args.extend(["-xf", path_arg(&archive)?, "-C", path_arg(&extract)?]);
+        run(TAR_BIN, &tar_args)?;
     }
     #[cfg(all(not(windows), not(target_os = "macos")))]
     {
@@ -658,8 +664,9 @@ fn build_tool_client(
 }
 
 async fn fetch_https_text(client: &reqwest::Client, raw_url: &str) -> Result<String, String> {
+    const MAX_MANIFEST_BYTES: usize = 512 * 1024;
     let url = validate_tool_https_url(raw_url)?;
-    let resp = client
+    let mut resp = client
         .get(url)
         .timeout(std::time::Duration::from_secs(20))
         .send()
@@ -667,15 +674,24 @@ async fn fetch_https_text(client: &reqwest::Client, raw_url: &str) -> Result<Str
         .map_err(|error| format!("checksum fetch failed: {error}"))?
         .error_for_status()
         .map_err(|error| format!("checksum fetch failed: {error}"))?;
-    let bytes = resp
-        .bytes()
-        .await
-        .map_err(|error| format!("checksum read failed: {error}"))?;
-    if bytes.len() > 512 * 1024 {
+    if resp
+        .content_length()
+        .is_some_and(|len| len > MAX_MANIFEST_BYTES as u64)
+    {
         return Err("checksum manifest is unexpectedly large".to_string());
     }
-    String::from_utf8(bytes.to_vec())
-        .map_err(|_| "checksum manifest is not valid UTF-8".to_string())
+    let mut bytes = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|error| format!("checksum read failed: {error}"))?
+    {
+        if bytes.len().saturating_add(chunk.len()) > MAX_MANIFEST_BYTES {
+            return Err("checksum manifest is unexpectedly large".to_string());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    String::from_utf8(bytes).map_err(|_| "checksum manifest is not valid UTF-8".to_string())
 }
 
 /// Downloads to `<target>.part`, verifies mandatory SHA-256, and atomically renames on success.

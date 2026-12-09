@@ -506,7 +506,7 @@ pub(crate) fn finalize_copy_new(temp: &Path, final_path: &Path) -> Result<(), Do
         let _ = std::fs::remove_file(&staging);
         return Err(err.into());
     }
-    if let Err(err) = finalize_temp(&staging, final_path) {
+    if let Err(err) = finalize_temp_no_copy(&staging, final_path) {
         let _ = std::fs::remove_file(&staging);
         return Err(err);
     }
@@ -518,6 +518,37 @@ pub(crate) fn finalize_copy_new(temp: &Path, final_path: &Path) -> Result<(), Do
 /// falling back to a `create_new` copy + sync + cleanup across filesystems.
 pub fn move_file_no_overwrite(src: &Path, dst: &Path) -> Result<(), DownloadError> {
     finalize_temp(src, dst)
+}
+
+#[cfg(not(windows))]
+fn finalize_temp_no_copy(staging: &Path, final_path: &Path) -> Result<(), DownloadError> {
+    match std::fs::hard_link(staging, final_path) {
+        Ok(()) => {
+            let _ = std::fs::remove_file(staging);
+            Ok(())
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            Err(DownloadError::DestinationExists(final_path.to_path_buf()))
+        }
+        Err(error)
+            if matches!(error.kind(), std::io::ErrorKind::Unsupported)
+                || matches!(error.raw_os_error(), Some(1 | 95)) =>
+        {
+            // Destination filesystem lacks hard-link support (e.g. FAT32/exFAT/SMB);
+            // staging is already in final_path's parent, so check-then-rename avoids recursion.
+            if final_path.symlink_metadata().is_ok() {
+                return Err(DownloadError::DestinationExists(final_path.to_path_buf()));
+            }
+            std::fs::rename(staging, final_path)?;
+            Ok(())
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
+#[cfg(windows)]
+fn finalize_temp_no_copy(staging: &Path, final_path: &Path) -> Result<(), DownloadError> {
+    finalize_temp(staging, final_path)
 }
 
 pub(crate) fn finalize_temp(temp: &Path, final_path: &Path) -> Result<(), DownloadError> {

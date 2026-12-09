@@ -83,11 +83,12 @@ pub async fn probe_with_response(
         return Err(ProbeError::UnsupportedScheme(req.url.scheme().to_string()));
     }
 
-    let response = apply_headers(client.get(req.url.clone()), &req.options)
-        .header(RANGE, "bytes=0-0")
-        .timeout(req.timeout)
-        .send()
-        .await?;
+    let request =
+        apply_headers(client.get(req.url.clone()), &req.options).header(RANGE, "bytes=0-0");
+    let response = tokio::time::timeout(req.timeout, request.send())
+        .await
+        .map_err(|_| ProbeError::Timeout)?
+        .map_err(ProbeError::from)?;
 
     parse_probe_response(response, true)
 }

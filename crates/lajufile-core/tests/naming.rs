@@ -171,3 +171,10 @@ fn dedupe_path_neutralizes_traversal_and_absolute_inputs() {
             .ends_with(".lajufile")
     );
 }
+
+#[test]
+fn truncate_file_name_never_produces_dot_or_dotdot_or_trailing_dot() {
+    assert_ne!(truncate_file_name("..a", 2), "..");
+    assert_ne!(truncate_file_name(".x.pdf", 1), ".");
+    assert!(!truncate_file_name("a .pdf", 3).ends_with(['.', ' ']));
+}

@@ -1,4 +1,5 @@
 use std::net::IpAddr;
+use std::sync::Arc;
 use std::time::Duration;
 
 use reqwest::header::{
@@ -112,11 +113,60 @@ pub fn is_public_url_host(url: &Url) -> bool {
     }
 }
 
+fn is_local_domain_name(host: &str) -> bool {
+    if host.parse::<IpAddr>().is_ok() {
+        return true;
+    }
+    let lower = host.trim_end_matches('.').to_ascii_lowercase();
+    lower == "localhost"
+        || lower.ends_with(".localhost")
+        || lower.ends_with(".local")
+        || lower.ends_with(".internal")
+}
+
+/// DNS resolver that enforces SSRF protections on resolved IP addresses:
+/// - Always rejects link-local/metadata/unspecified/reserved IPs (`is_forbidden_ip`).
+/// - For non-local domains, rejects private/loopback/CGNAT/ULA IPs to block DNS rebinding.
+struct SafeDnsResolver;
+
+impl reqwest::dns::Resolve for SafeDnsResolver {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let host = name.as_str().to_string();
+        Box::pin(async move {
+            let allow_non_public = is_local_domain_name(&host);
+            let addrs = tokio::net::lookup_host((host.as_str(), 0))
+                .await
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;
+            let mut filtered = Vec::new();
+            for addr in addrs {
+                let ip = addr.ip();
+                if is_forbidden_ip(ip) {
+                    continue;
+                }
+                if !allow_non_public && !is_public_ip(ip) {
+                    continue;
+                }
+                filtered.push(addr);
+            }
+            if filtered.is_empty() {
+                return Err(Box::new(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    format!("DNS resolution for '{host}' returned only blocked or non-public IPs"),
+                ))
+                    as Box<dyn std::error::Error + Send + Sync>);
+            }
+            let iter: reqwest::dns::Addrs = Box::new(filtered.into_iter());
+            Ok(iter)
+        })
+    }
+}
+
 fn base_client_builder(
     connect_timeout: Duration,
     read_timeout: Duration,
 ) -> reqwest::ClientBuilder {
     reqwest::Client::builder()
+        .dns_resolver(Arc::new(SafeDnsResolver))
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             if attempt.previous().len() >= 10 {
                 return attempt.error("too many redirects");

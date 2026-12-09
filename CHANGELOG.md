@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.0.5
+
+### Perbaikan Keamanan & Mesin Unduhan
+- **Proteksi SSRF Berbasis Resolusi DNS:** Menambahkan `SafeDnsResolver` (`reqwest::dns::Resolve`) pada klien HTTP inti untuk menyaring IP hasil DNS sebelum koneksi dibuka (memblokir metadata/link-local/reserved serta IP privat/loopback dari domain publik / DNS rebinding).
+- **Verifikasi Ed25519 & Hardening Updater/Tools:** Menambahkan dukungan verifikasi tanda tangan kriptografis Ed25519 (`SHA256SUMS.txt.sig`) lintas OS di `updater.rs` & `release.yml`, mengubah cek Authenticode Windows menjadi *fail-closed*, membatasi pembacaan respons HTTP secara streaming, menambahkan flag hardening `tar` (`--no-same-owner`, `--no-same-permissions`, `--force-local`), dan membatasi sidecar `payload.bin` hanya untuk bundle macOS `.app/Contents/MacOS`.
+- **Stabilitas Core Engine & SQLite:** Memperbaiki rekursi tak terbatas `finalize_temp`/`finalize_copy_new` di filesystem Unix tanpa hard-link, memaksa verifikasi prefix saat resume memakai Weak ETag (`W/"..."`), memisahkan timeout header probe agar tidak memutus streaming body, memperbaiki *lost wakeup* dan *phantom debt* pada `RateLimiter`, mencegah `truncate_file_name` menghasilkan `"."`/`".."`, mengganti transaksi SQLite read-then-write menjadi `IMMEDIATE`, memperbaiki `auto_resume` saat aplikasi ditutup normal, menyalurkan `proxy_url` ke VirusTotal scan, dan mencegah `unzip` Linux hang pada ZIP terenkripsi.
+
+### Ekstensi Browser & Pembaruan UI
+- **Perbaikan Kritis Ekstensi (`LajuFile Capture`):** Memperbaiki halaman **Options** agar penyimpanan pengaturan tidak gagal (`save(event)`), memperbaiki Alt+Click bypass pada link redirect, menambahkan fallback aturan desktop ke `chrome.storage.local` saat `/rules` timeout, memastikan unduhan browser dilanjutkan saat `onDeterminingFilename` error, dan membungkus `sendMessage` di panel video dengan `try/catch`.
+- **Pembaruan Tampilan Desktop:** Palet warna Light & Dark yang lebih modern, header brand & badge pill pada sidebar, strip ringkas metrik (*items*, *active*, *speed*, *completed*), toast baru, serta ilustrasi *empty-state* baru; perbaikan seleksi toolbar terhadap item terfilter, input spasi pada Save Location, shortcut `Escape`, validasi proxy saat impor backup, clipboard monitor, serta profil font RTL untuk bahasa Uyghur (`ug`).
+
 ## v2.0.4
 
 ### Keamanan & Hardening

@@ -206,7 +206,7 @@ async fn segment_range_matches(
     total_size: u64,
     options: &RequestOptions,
 ) -> bool {
-    if length == 0 {
+    if length == 0 || crate::http::is_forbidden_download_url(url) {
         return false;
     }
 
@@ -335,8 +335,13 @@ where
     let needed = additional_disk_space_needed(spec.size, initial_done, &spec.temp_path);
     crate::download::ensure_disk_space(&spec.temp_path, needed)?;
 
+    let has_strong_if_range = spec
+        .if_range
+        .as_deref()
+        .is_some_and(|value| !value.trim_start().starts_with("W/"));
+
     if initial_done > 0
-        && spec.if_range.is_none()
+        && !has_strong_if_range
         && let Some(verify_seg) = spec.segments.iter().find(|segment| segment.done > 0)
     {
         let verify_len = verify_seg.done.min(64 * 1024);
@@ -627,7 +632,7 @@ where
     let (take, reached_end) = {
         let mut b = seg_bounds.lock().expect("segment bounds mutex poisoned");
         let target_len = b.end.saturating_sub(segment.start).saturating_add(1);
-        let allowed = target_len.saturating_sub(b.done) as usize;
+        let allowed = target_len.saturating_sub(b.done).min(usize::MAX as u64) as usize;
         let take = write_buf.len().min(allowed);
         b.reserved = b.done.saturating_add(take as u64);
         (take, b.reserved >= target_len)

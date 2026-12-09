@@ -3,7 +3,7 @@ members = ["crates/lajufile-core", "crates/lajufile-app"]
 resolver = "3"
 
 [workspace.package]
-version = "2.0.4"
+version = "2.0.5"
 authors = ["Nuel Wallep"]
 edition = "2024"
 license = "MIT"
@@ -13,6 +13,7 @@ rust-version = "1.85"
 arboard = "3"
 content_disposition = "0.4"
 directories = "6"
+ed25519-dalek = { version = "2", default-features = false }
 eframe = { version = "0.37", default-features = false, features = ["accesskit", "default_fonts", "glow", "clipboard", "links", "x11", "wayland"] }
 egui = "0.37"
 egui_extras = "0.37"
@@ -24,7 +25,7 @@ rusqlite = { version = "0.42", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
-tokio = { version = "1", features = ["fs", "io-util", "macros", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 tower-http = { version = "0.6", features = ["cors"] }
 tray-icon = { version = "0.26", default-features = false, features = ["ksni"] }
 url = "2"

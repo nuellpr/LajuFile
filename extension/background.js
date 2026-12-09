@@ -256,7 +256,7 @@ async function fetchBridgeExcludedDomains(config) {
       signal: controller.signal,
       cache: "no-store",
     });
-    if (!response.ok) return { excludedDomains: "", capturedExtensions: "" };
+    if (!response.ok) return await loadCachedRemoteRules();
     const body = await response.json();
     const excludedDomains = String((body && body.excluded_domains) || "");
     const capturedExtensions = String((body && body.captured_extensions) || "");
@@ -275,9 +275,24 @@ async function fetchBridgeExcludedDomains(config) {
       .catch(() => { });
     return { excludedDomains, capturedExtensions };
   } catch {
-    return { excludedDomains: "", capturedExtensions: "" };
+    return await loadCachedRemoteRules();
   } finally {
     clearTimeout(timer);
+  }
+}
+
+async function loadCachedRemoteRules() {
+  try {
+    const stored = await chrome.storage.local.get({
+      remoteExcludedDomains: "",
+      remoteCapturedExtensions: "",
+    });
+    return {
+      excludedDomains: String(stored.remoteExcludedDomains || ""),
+      capturedExtensions: String(stored.remoteCapturedExtensions || ""),
+    };
+  } catch {
+    return { excludedDomains: "", capturedExtensions: "" };
   }
 }
 
@@ -329,7 +344,10 @@ async function capture(item, allowBrowserFallback) {
     return { status: 0, skipped: true, reason: "unsupported-url" };
   }
   if (allowBrowserFallback) {
-    if (await isBypassed(url)) {
+    if (
+      (await isBypassed(url)) ||
+      (item.url && item.url !== url && (await isBypassed(item.url)))
+    ) {
       return { status: 0, skipped: true, reason: "alt-bypass" };
     }
     const remoteRules = await fetchBridgeExcludedDomains(config);
@@ -436,13 +454,18 @@ if (chrome.downloads.onDeterminingFilename) {
     markHandled(item.id);
     (async () => {
       await pauseItem(item.id);
-      const result = await capture(item, true);
-      if (result.status === 201 || result.status === 409) {
-        await cancelAndErase(item.id);
-      } else {
-        await resumeItem(item.id);
+      let shouldCancel = false;
+      try {
+        const result = await capture(item, true);
+        shouldCancel = result.status === 201 || result.status === 409;
+      } finally {
+        if (shouldCancel) {
+          await cancelAndErase(item.id);
+        } else {
+          await resumeItem(item.id);
+        }
+        finish();
       }
-      finish();
     })().catch(finish);
 
     return true;

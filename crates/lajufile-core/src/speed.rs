@@ -15,7 +15,6 @@ struct DebtGuard<'a> {
     limiter: &'a RateLimiter,
     reserved: f64,
     rate: f64,
-    start: Instant,
     active: bool,
 }
 
@@ -24,13 +23,11 @@ impl Drop for DebtGuard<'_> {
         if !self.active {
             return;
         }
-        let elapsed = self.start.elapsed().as_secs_f64();
-        let consumed = (elapsed * self.rate).min(self.reserved);
-        let refund = (self.reserved - consumed).max(0.0);
-        if refund > 0.0
+        // Refund the full unused reservation; elapsed time is credited once via `bucket.last`.
+        if self.reserved > 0.0
             && let Ok(mut bucket) = self.limiter.bucket.lock()
         {
-            bucket.tokens = (bucket.tokens + refund).min(self.rate);
+            bucket.tokens = (bucket.tokens + self.reserved).min(self.rate);
         }
     }
 }
@@ -70,6 +67,11 @@ impl RateLimiter {
 
     pub async fn throttle(&self, mut bytes: u64) {
         while bytes > 0 {
+            // Register notification before reading `kbps` / locking `bucket` to avoid lost wakeups.
+            let notified = self.notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+
             let kbps = self.kbps();
             if kbps == 0 {
                 return;
@@ -97,10 +99,8 @@ impl RateLimiter {
                     limiter: self,
                     reserved: slice as f64,
                     rate,
-                    start: Instant::now(),
                     active: true,
                 };
-                let notified = self.notify.notified();
                 tokio::select! {
                     biased;
                     () = tokio::time::sleep(wait) => {

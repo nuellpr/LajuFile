@@ -16,6 +16,70 @@ pub const GITHUB_LATEST_API: &str = "https://api.github.com/repos/nuellpr/LajuFi
 pub const GITHUB_RELEASES_PAGE: &str = "https://github.com/nuellpr/LajuFile/releases";
 pub const MICROSOFT_STORE_URL: &str = "ms-windows-store://pdp/?ProductId=9PNDLFXC28QP";
 
+/// Optional compile-time Ed25519 release signing public key (64 hex chars = 32 bytes).
+/// When embedded by release CI (`LAJUFILE_UPDATE_PUBKEY_HEX`), `SHA256SUMS.txt.sig`
+/// verification is mandatory and fail-closed on every platform.
+const PINNED_UPDATE_PUBKEY_HEX: Option<&str> = option_env!("LAJUFILE_UPDATE_PUBKEY_HEX");
+
+async fn read_bounded_bytes(
+    resp: &mut reqwest::Response,
+    max_bytes: usize,
+    label: &str,
+) -> Result<Vec<u8>, String> {
+    if resp
+        .content_length()
+        .is_some_and(|len| len > max_bytes as u64)
+    {
+        return Err(format!("{label} is unexpectedly large"));
+    }
+    let mut buf = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|e| format!("{label} read failed: {e}"))?
+    {
+        if buf.len().saturating_add(chunk.len()) > max_bytes {
+            return Err(format!("{label} is unexpectedly large"));
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    Ok(buf)
+}
+
+/// Verifies a detached Ed25519 signature (raw 64 bytes or hex-encoded) over `manifest_bytes`.
+pub fn verify_manifest_ed25519(
+    manifest_bytes: &[u8],
+    sig_bytes: &[u8],
+    pubkey_hex: &str,
+) -> Result<(), String> {
+    use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+
+    let key_raw = hex::decode(pubkey_hex.trim())
+        .map_err(|_| "Invalid embedded Ed25519 public key hex".to_string())?;
+    let key_arr: [u8; 32] = key_raw
+        .try_into()
+        .map_err(|_| "Embedded Ed25519 public key must be 32 bytes".to_string())?;
+    let verifying_key = VerifyingKey::from_bytes(&key_arr)
+        .map_err(|e| format!("Invalid Ed25519 public key: {e}"))?;
+
+    let sig_raw: Vec<u8> = if sig_bytes.len() == 64 {
+        sig_bytes.to_vec()
+    } else if let Ok(text) = std::str::from_utf8(sig_bytes) {
+        hex::decode(text.trim()).map_err(|_| "Invalid Ed25519 signature format".to_string())?
+    } else {
+        return Err("Invalid Ed25519 signature length".to_string());
+    };
+    let sig_arr: [u8; 64] = sig_raw
+        .try_into()
+        .map_err(|_| "Ed25519 signature must be 64 bytes".to_string())?;
+    let signature = Signature::from_bytes(&sig_arr);
+    verifying_key
+        .verify(manifest_bytes, &signature)
+        .map_err(|_| {
+            "SHA256SUMS.txt failed Ed25519 cryptographic signature verification".to_string()
+        })
+}
+
 fn is_msix_exe_path(exe_path: &Path) -> bool {
     let has_manifest = exe_path
         .parent()
@@ -188,7 +252,7 @@ pub fn parse_sha256_manifest_entry(manifest: &str, asset_name: &str) -> Option<S
 }
 
 #[cfg(windows)]
-fn authenticode_thumbprint(path: &Path) -> Option<String> {
+fn authenticode_thumbprint(path: &Path) -> Result<Option<String>, String> {
     let mut cmd = std::process::Command::new("powershell.exe");
     crate::tools::no_window(&mut cmd);
     cmd.env("LAJU_SIG_PATH", path)
@@ -199,28 +263,34 @@ fn authenticode_thumbprint(path: &Path) -> Option<String> {
             "$s = Get-AuthenticodeSignature -LiteralPath $env:LAJU_SIG_PATH; if ($s.Status -eq 'Valid' -and $s.SignerCertificate) { $s.SignerCertificate.Thumbprint }",
         ])
         .stdin(std::process::Stdio::null());
-    let out = cmd.output().ok()?;
+    let out = cmd
+        .output()
+        .map_err(|e| format!("Authenticode check failed to run PowerShell: {e}"))?;
     if !out.status.success() {
-        return None;
+        return Err(format!(
+            "Authenticode check exited with status {}",
+            out.status
+        ));
     }
     let tp = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    (!tp.is_empty()).then_some(tp)
+    Ok((!tp.is_empty()).then_some(tp))
 }
 
 fn verify_authenticode_if_current_signed(downloaded_path: &Path) -> Result<(), String> {
     #[cfg(windows)]
     {
-        if let Ok(current_exe) = std::env::current_exe()
-            && let Some(expected_thumbprint) = authenticode_thumbprint(&current_exe)
-        {
-            let actual = authenticode_thumbprint(downloaded_path);
-            if !actual
-                .as_deref()
-                .is_some_and(|tp| tp.eq_ignore_ascii_case(&expected_thumbprint))
-            {
-                return Err(
-                    "Downloaded installer failed Authenticode signature verification".to_string(),
-                );
+        if let Ok(current_exe) = std::env::current_exe() {
+            if let Some(expected_thumbprint) = authenticode_thumbprint(&current_exe)? {
+                let actual = authenticode_thumbprint(downloaded_path)?;
+                if !actual
+                    .as_deref()
+                    .is_some_and(|tp| tp.eq_ignore_ascii_case(&expected_thumbprint))
+                {
+                    return Err(
+                        "Downloaded installer failed Authenticode signature verification"
+                            .to_string(),
+                    );
+                }
             }
         }
     }
@@ -307,7 +377,7 @@ fn validate_github_release_page_url(raw: &str) -> String {
 async fn fetch_latest_release(proxy_url: Option<&str>) -> Result<UpdateCheck, String> {
     let url = validate_update_download_url(GITHUB_LATEST_API)?;
     let client = build_update_client(Duration::from_secs(20), proxy_url)?;
-    let resp = client
+    let mut resp = client
         .get(url)
         .header(reqwest::header::ACCEPT, "application/vnd.github+json")
         .send()
@@ -316,7 +386,7 @@ async fn fetch_latest_release(proxy_url: Option<&str>) -> Result<UpdateCheck, St
     if !resp.status().is_success() {
         return Err(format!("GitHub returned HTTP {}", resp.status().as_u16()));
     }
-    let bytes = resp.bytes().await.map_err(|e| format!("Read error: {e}"))?;
+    let bytes = read_bounded_bytes(&mut resp, 512 * 1024, "GitHub release metadata").await?;
     let release: GitHubRelease =
         serde_json::from_slice(&bytes).map_err(|e| format!("Invalid GitHub JSON: {e}"))?;
 
@@ -392,19 +462,28 @@ async fn fetch_expected_sha256(
 ) -> Result<String, String> {
     let url = validate_update_download_url(checksums_url)?;
     let client = build_update_client(Duration::from_secs(20), proxy_url)?;
-    let resp = client
+    let mut resp = client
         .get(url)
         .send()
         .await
         .map_err(|e| format!("Checksum manifest fetch failed: {e}"))?
         .error_for_status()
         .map_err(|e| format!("Checksum manifest fetch failed: {e}"))?;
-    let bytes = resp
-        .bytes()
-        .await
-        .map_err(|e| format!("Checksum manifest read failed: {e}"))?;
-    if bytes.len() > 128 * 1024 {
-        return Err("Checksum manifest is unexpectedly large".to_string());
+    let bytes = read_bounded_bytes(&mut resp, 128 * 1024, "Checksum manifest").await?;
+    if let Some(pubkey_hex) = PINNED_UPDATE_PUBKEY_HEX
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let sig_url = validate_update_download_url(&format!("{checksums_url}.sig"))?;
+        let mut sig_resp = client
+            .get(sig_url)
+            .send()
+            .await
+            .map_err(|e| format!("Signature fetch failed: {e}"))?
+            .error_for_status()
+            .map_err(|e| format!("Signature fetch failed: {e}"))?;
+        let sig_bytes = read_bounded_bytes(&mut sig_resp, 1024, "Checksum signature").await?;
+        verify_manifest_ed25519(&bytes, &sig_bytes, pubkey_hex)?;
     }
     let text = std::str::from_utf8(&bytes)
         .map_err(|_| "Checksum manifest is not valid UTF-8".to_string())?;
@@ -753,7 +832,24 @@ cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  other.dmg
         let dir = tempfile::tempdir().unwrap();
         let unsigned = dir.path().join("unsigned.exe");
         fs::write(&unsigned, b"MZnot-signed").unwrap();
-        assert_eq!(authenticode_thumbprint(&unsigned), None);
+        assert_eq!(authenticode_thumbprint(&unsigned), Ok(None));
         assert!(verify_authenticode_if_current_signed(&unsigned).is_ok());
+    }
+
+    #[test]
+    fn ed25519_manifest_verification_accepts_valid_and_rejects_tampered() {
+        use ed25519_dalek::{Signer, SigningKey};
+
+        let signing_key = SigningKey::from_bytes(&[7u8; 32]);
+        let pubkey_hex = hex::encode(signing_key.verifying_key().to_bytes());
+        let manifest = b"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  LajuFile-Setup.exe\n";
+        let sig = signing_key.sign(manifest);
+        let sig_bytes = sig.to_bytes();
+        let sig_hex = hex::encode(sig_bytes);
+
+        assert!(verify_manifest_ed25519(manifest, &sig_bytes, &pubkey_hex).is_ok());
+        assert!(verify_manifest_ed25519(manifest, sig_hex.as_bytes(), &pubkey_hex).is_ok());
+        assert!(verify_manifest_ed25519(b"tampered", &sig_bytes, &pubkey_hex).is_err());
+        assert!(verify_manifest_ed25519(manifest, &[0u8; 64], &pubkey_hex).is_err());
     }
 }

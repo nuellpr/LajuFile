@@ -347,6 +347,13 @@ impl LajuFileApp {
                     match base.merge_from_backup_json(&raw) {
                         Ok(mut merged) => {
                             normalize_settings(&mut merged);
+                            if let Err(err) =
+                                lajufile_core::http::validate_proxy_url(&merged.proxy_url)
+                            {
+                                self.backup_feedback =
+                                    Some((format!("Invalid proxy URL in backup: {err}"), false));
+                                continue;
+                            }
                             sync_autostart(merged.autostart);
                             self.settings_draft = merged.clone();
                             self.theme = merged.theme.clone();
@@ -573,12 +580,28 @@ impl LajuFileApp {
 
     pub(super) fn handle_shortcuts(&mut self, ctx: &egui::Context) {
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            if self.folder_picker.is_some() {
+                self.folder_picker = None;
+                return;
+            }
             if self.delete_confirm.is_some() {
                 self.delete_confirm = None;
                 return;
             }
             if self.properties_id.is_some() {
                 self.properties_id = None;
+                return;
+            }
+            if self.show_add {
+                self.show_add = false;
+                return;
+            }
+            if self.show_batch {
+                self.show_batch = false;
+                return;
+            }
+            if self.show_settings {
+                self.show_settings = false;
                 return;
             }
             if self.show_browser_wizard {
@@ -607,6 +630,9 @@ impl LajuFileApp {
             }
             if self.show_speed_popover {
                 self.show_speed_popover = false;
+                return;
+            }
+            if self.capture_info.is_some() {
                 return;
             }
             if !self.search_query.is_empty() {

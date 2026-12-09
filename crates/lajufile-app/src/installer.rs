@@ -438,23 +438,31 @@ pub fn load_install_payload(exe_path: &Path) -> Result<(Vec<u8>, Vec<PayloadEntr
     if let Ok((stub_end, entries)) = parse_payload(&exe_bytes) {
         return Ok((exe_bytes[..stub_end].to_vec(), entries));
     }
-    let sidecars = [
-        exe_path
+    // Sidecar payload.bin is only allowed for macOS .app/Contents/MacOS -> ../Resources/payload.bin;
+    // disallowing sibling payload.bin prevents the installed uninstall binary from executing untrusted payloads.
+    let is_macos_bundle = exe_path
+        .parent()
+        .and_then(|p| p.file_name())
+        .is_some_and(|n| n == "MacOS")
+        && exe_path
             .parent()
             .and_then(|p| p.parent())
-            .map(|contents| contents.join("Resources").join("payload.bin")),
-        exe_path.parent().map(|p| p.join("payload.bin")),
-    ];
-    for candidate in sidecars.into_iter().flatten() {
-        if candidate.is_file() {
-            let payload_bytes =
-                fs::read(&candidate).map_err(|e| format!("read payload {candidate:?}: {e}"))?;
-            let (stub_end, entries) = parse_payload(&payload_bytes)?;
-            if stub_end != 0 {
-                return Err("unexpected prefix bytes in external installer payload".to_string());
-            }
-            return Ok((exe_bytes, entries));
+            .and_then(|p| p.file_name())
+            .is_some_and(|n| n == "Contents");
+    if is_macos_bundle
+        && let Some(candidate) = exe_path
+            .parent()
+            .and_then(|p| p.parent())
+            .map(|contents| contents.join("Resources").join("payload.bin"))
+        && candidate.is_file()
+    {
+        let payload_bytes =
+            fs::read(&candidate).map_err(|e| format!("read payload {candidate:?}: {e}"))?;
+        let (stub_end, entries) = parse_payload(&payload_bytes)?;
+        if stub_end != 0 {
+            return Err("unexpected prefix bytes in external installer payload".to_string());
         }
+        return Ok((exe_bytes, entries));
     }
     Err("installer payload is missing (run setup builder first)".to_string())
 }
@@ -532,6 +540,9 @@ fn write_macos_bundle(
 }
 
 pub fn remove_installed_files(install_dir: &Path) {
+    if install_dir.as_os_str().is_empty() {
+        return;
+    }
     for rel in [
         "lajufile.exe",
         "lajufile",

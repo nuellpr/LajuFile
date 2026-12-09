@@ -307,6 +307,7 @@ fn validate_zip_listing_unix(archive: &Path) -> Result<(), String> {
     let out = Command::new("unzip")
         .arg("-Z1")
         .arg(archive)
+        .stdin(std::process::Stdio::null())
         .output()
         .map_err(|e| format!("unzip list failed: {e}"))?;
     if !out.status.success() {
@@ -332,6 +333,7 @@ fn validate_zip_listing_unix(archive: &Path) -> Result<(), String> {
         .arg("-Z")
         .arg(archive)
         .env("LC_ALL", "C")
+        .stdin(std::process::Stdio::null())
         .output()
         .map_err(|e| format!("unzip inspect failed: {e}"))?;
     if !verbose.status.success() {
@@ -389,10 +391,11 @@ pub fn extract_archive_safely(archive: &Path) -> Result<PathBuf, String> {
             #[cfg(all(unix, not(target_os = "macos")))]
             {
                 Command::new("unzip")
-                    .args(["-q", "-o"])
+                    .args(["-q", "-o", "-P", ""])
                     .arg(archive)
                     .arg("-d")
                     .arg(&dest)
+                    .stdin(std::process::Stdio::null())
                     .status()
                     .map_err(|e| format!("unzip extract failed: {e}"))?
             }

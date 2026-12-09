@@ -456,7 +456,9 @@ pub fn parse_playlist_urls(json: &Value) -> Vec<String> {
     for entry in entries {
         let is_valid_http_url = |s: &str| -> Option<String> {
             let parsed = url::Url::parse(s.trim()).ok()?;
-            matches!(parsed.scheme(), "http" | "https").then(|| parsed.to_string())
+            (matches!(parsed.scheme(), "http" | "https")
+                && !crate::http::is_forbidden_download_url(&parsed))
+            .then(|| parsed.to_string())
         };
         let candidate = entry
             .get("webpage_url")

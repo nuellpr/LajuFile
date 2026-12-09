@@ -71,7 +71,14 @@ pub fn truncate_file_name(name: &str, max_chars: usize) -> String {
     }
     let ext_units = utf16_len(ext);
     if ext_units >= max_chars {
-        return take_utf16(name, max_chars);
+        let mut fallback = take_utf16(name, max_chars);
+        while fallback.ends_with([' ', '.']) {
+            fallback.pop();
+        }
+        if fallback.is_empty() || matches!(fallback.as_str(), "." | "..") {
+            fallback = take_utf16("download", max_chars);
+        }
+        return fallback;
     }
 
     let stem_limit = max_chars - ext_units;
@@ -83,6 +90,9 @@ pub fn truncate_file_name(name: &str, max_chars: usize) -> String {
         truncated = take_utf16("download", stem_limit);
     }
     truncated.push_str(ext);
+    if matches!(truncated.as_str(), "." | "..") {
+        return take_utf16("download", max_chars);
+    }
     truncated
 }
 

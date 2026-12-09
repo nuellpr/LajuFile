@@ -4,7 +4,7 @@ pub mod model;
 
 pub use model::*;
 
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 use std::path::Path;
 use std::time::Duration;
 
@@ -336,7 +336,9 @@ impl Store {
         connections: u32,
         ranged: bool,
     ) -> Result<u64, StoreError> {
-        let tx = self.conn.transaction()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let exists: i64 = tx.query_row(
             "SELECT COUNT(*) FROM downloads WHERE id = ?1",
             [id],
@@ -377,7 +379,9 @@ impl Store {
 
     /// Resets segments and stale HTTP size/validators when falling back to single-stream.
     pub fn reset_for_fallback(&mut self, id: i64) -> Result<(), StoreError> {
-        let tx = self.conn.transaction()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let exists: i64 = tx.query_row(
             "SELECT COUNT(*) FROM downloads WHERE id = ?1",
             [id],
@@ -405,7 +409,9 @@ impl Store {
 
     /// Moves a download ahead of every other row in queue order.
     pub fn move_to_top(&mut self, id: i64) -> Result<(), StoreError> {
-        let tx = self.conn.transaction()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let top: i64 = tx.query_row(
             "SELECT COALESCE(MIN(queue_order), 1) - 1 FROM downloads",
             [],
@@ -458,7 +464,9 @@ impl Store {
 
     /// Replaces the segment layout after dynamic segment splitting while preserving `ranged`.
     pub fn upsert_segments(&mut self, id: i64, segments: &[Segment]) -> Result<u64, StoreError> {
-        let tx = self.conn.transaction()?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let exists: i64 = tx.query_row(
             "SELECT COUNT(*) FROM downloads WHERE id = ?1",
             [id],
@@ -649,10 +657,10 @@ impl Store {
         let mut segments = Vec::new();
         while let Some(row) = rows.next()? {
             segments.push(Segment {
-                idx: row.get::<_, i64>(0)? as u32,
-                start: row.get::<_, i64>(1)? as u64,
-                end: row.get::<_, i64>(2)? as u64,
-                done: row.get::<_, i64>(3)? as u64,
+                idx: row.get::<_, i64>(0)?.max(0) as u32,
+                start: row.get::<_, i64>(1)?.max(0) as u64,
+                end: row.get::<_, i64>(2)?.max(0) as u64,
+                done: row.get::<_, i64>(3)?.max(0) as u64,
             });
         }
         Ok(segments)
@@ -669,10 +677,10 @@ impl Store {
         while let Some(row) = rows.next()? {
             let download_id: i64 = row.get(0)?;
             grouped.entry(download_id).or_default().push(Segment {
-                idx: row.get::<_, i64>(1)? as u32,
-                start: row.get::<_, i64>(2)? as u64,
-                end: row.get::<_, i64>(3)? as u64,
-                done: row.get::<_, i64>(4)? as u64,
+                idx: row.get::<_, i64>(1)?.max(0) as u32,
+                start: row.get::<_, i64>(2)?.max(0) as u64,
+                end: row.get::<_, i64>(3)?.max(0) as u64,
+                done: row.get::<_, i64>(4)?.max(0) as u64,
             });
         }
         Ok(grouped)
@@ -687,13 +695,15 @@ fn row_to_download(row: &Row<'_>) -> Result<Download, StoreError> {
         file_name: row.get(3)?,
         save_path: Path::new(&row.get::<_, String>(4)?).to_path_buf(),
         temp_path: Path::new(&row.get::<_, String>(5)?).to_path_buf(),
-        size: row.get::<_, Option<i64>>(6)?.map(|value| value as u64),
-        downloaded: row.get::<_, i64>(7)? as u64,
+        size: row
+            .get::<_, Option<i64>>(6)?
+            .map(|value| value.max(0) as u64),
+        downloaded: row.get::<_, i64>(7)?.max(0) as u64,
         status: DownloadStatus::from_db(&row.get::<_, String>(8)?)?,
         category: Category::from_db(&row.get::<_, String>(9)?)?,
         kind: row.get(10)?,
         video_format: row.get(11)?,
-        connections: row.get::<_, i64>(12)? as u32,
+        connections: row.get::<_, i64>(12)?.max(0) as u32,
         ranged: row.get::<_, i64>(13)? != 0,
         etag: row.get(14)?,
         last_modified: row.get(15)?,

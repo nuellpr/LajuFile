@@ -19,6 +19,7 @@ jobs:
           WINDOWS_PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
           WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
           WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL }}
+          LAJUFILE_UPDATE_PUBKEY_HEX: ${{ vars.LAJUFILE_UPDATE_PUBKEY_HEX }}
         run: |
           $cargoVer = (Get-Content -Raw Cargo.toml | Select-String 'version = "([^"]+)"').Matches[0].Groups[1].Value
           $manifestVer = (Get-Content -Raw extension/manifest.json | ConvertFrom-Json).version
@@ -114,6 +115,7 @@ jobs:
       - name: Package Linux Installer
         env:
           TAG_OVERRIDE: ${{ github.ref_name }}
+          LAJUFILE_UPDATE_PUBKEY_HEX: ${{ vars.LAJUFILE_UPDATE_PUBKEY_HEX }}
         run: |
           chmod +x installer/build-unix-installer.sh
           ./installer/build-unix-installer.sh
@@ -139,6 +141,7 @@ jobs:
       - name: Package macOS Installer
         env:
           TAG_OVERRIDE: ${{ github.ref_name }}
+          LAJUFILE_UPDATE_PUBKEY_HEX: ${{ vars.LAJUFILE_UPDATE_PUBKEY_HEX }}
         run: |
           chmod +x installer/build-unix-installer.sh
           ./installer/build-unix-installer.sh
@@ -159,11 +162,21 @@ jobs:
           path: release-assets
           merge-multiple: true
       - name: Generate SHA256SUMS.txt
+        env:
+          LAJUFILE_UPDATE_SIGNING_KEY_PEM: ${{ secrets.LAJUFILE_UPDATE_SIGNING_KEY_PEM }}
         run: |
           cd release-assets
           LC_ALL=C sha256sum LajuFile-* lajufile-extension-*.zip | sort -k2 > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
           cat SHA256SUMS.txt
+          if [ -n "${LAJUFILE_UPDATE_SIGNING_KEY_PEM:-}" ]; then
+            KEY_FILE="$(mktemp)"
+            trap 'rm -f "$KEY_FILE"' EXIT
+            chmod 600 "$KEY_FILE"
+            printf '%s\n' "$LAJUFILE_UPDATE_SIGNING_KEY_PEM" > "$KEY_FILE"
+            openssl pkeyutl -sign -inkey "$KEY_FILE" -rawin -in SHA256SUMS.txt -out SHA256SUMS.txt.sig
+            test "$(wc -c < SHA256SUMS.txt.sig)" -eq 64
+          fi
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}

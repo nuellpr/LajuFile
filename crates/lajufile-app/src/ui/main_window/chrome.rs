@@ -193,16 +193,16 @@ pub(super) fn draw_toolbar(
     selected: Option<i64>,
     selected_ids: &std::collections::HashSet<i64>,
     downloads: &[Download],
-    lang: &str,
-    palette: &Palette,
+    visible: &[&Download],
+    (lang, palette): (&str, &Palette),
     actions: &mut Vec<Action>,
 ) {
-    let targets: Vec<i64> = downloads
+    let targets: Vec<i64> = visible
         .iter()
         .filter(|d| selected_ids.contains(&d.id) || selected == Some(d.id))
         .map(|d| d.id)
         .collect();
-    let pause_targets: Vec<i64> = downloads
+    let pause_targets: Vec<i64> = visible
         .iter()
         .filter(|d| {
             targets.contains(&d.id)
@@ -213,7 +213,7 @@ pub(super) fn draw_toolbar(
         })
         .map(|d| d.id)
         .collect();
-    let resume_targets: Vec<i64> = downloads
+    let resume_targets: Vec<i64> = visible
         .iter()
         .filter(|d| {
             targets.contains(&d.id)
@@ -511,6 +511,38 @@ pub(super) fn draw_sidebar(
         .show(ui, |ui| {
             ui.set_width(232.0);
             ui.set_min_height(ui.available_height());
+
+            // Brand header
+            ui.horizontal(|ui| {
+                ui.add_space(4.0);
+                super::super::icons::draw_rounded_graphic(
+                    ui,
+                    super::super::icons::IconKey::AppLogo,
+                    Vec2::splat(26.0),
+                    7.0,
+                );
+                ui.add_space(9.0);
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new("LajuFile")
+                            .size(14.5)
+                            .strong()
+                            .color(palette.text),
+                    );
+                    ui.label(
+                        RichText::new(concat!("v", env!("CARGO_PKG_VERSION")))
+                            .size(9.5)
+                            .color(palette.faint),
+                    );
+                });
+            });
+            ui.add_space(12.0);
+            let brand_div = ui
+                .allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover())
+                .0;
+            ui.painter().rect_filled(brand_div, 0.0, palette.border);
+            ui.add_space(10.0);
+
             section_label(ui, &t("LIBRARY"), palette);
 
             let all = downloads.len();
@@ -668,12 +700,33 @@ fn sidebar_row(
             palette.text
         },
     );
-    ui.painter().text(
-        egui::pos2(rect.right() - 10.0, rect.center().y),
-        Align2::RIGHT_CENTER,
-        count.to_string(),
-        FontId::proportional(11.0),
-        palette.muted,
+    let badge_text = count.to_string();
+    let badge_color = if selected {
+        palette.accent
+    } else {
+        palette.muted
+    };
+    let badge_bg = if selected {
+        palette.accent.gamma_multiply(0.14)
+    } else {
+        palette.surface_alt
+    };
+    let badge_galley =
+        ui.painter()
+            .layout_no_wrap(badge_text, FontId::proportional(10.5), badge_color);
+    let badge_w = (badge_galley.size().x + 12.0).max(22.0);
+    let badge_rect = Rect::from_center_size(
+        egui::pos2(rect.right() - 8.0 - badge_w * 0.5, rect.center().y),
+        Vec2::new(badge_w, 18.0),
+    );
+    ui.painter().rect_filled(badge_rect, 9.0, badge_bg);
+    ui.painter().galley(
+        egui::pos2(
+            badge_rect.center().x - badge_galley.size().x * 0.5,
+            badge_rect.center().y - badge_galley.size().y * 0.5,
+        ),
+        badge_galley,
+        badge_color,
     );
     response.clicked()
 }

@@ -11,6 +11,8 @@ use lajufile_core::store::Category;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum IconKey {
+    AppLogo,
+    EmptyHero,
     CatCompressed,
     CatDocuments,
     CatMusic,
@@ -42,6 +44,8 @@ pub enum IconKey {
 
 fn png_bytes(key: IconKey) -> &'static [u8] {
     match key {
+        IconKey::AppLogo => include_bytes!("../../../../assets/icons/icon-128.png"),
+        IconKey::EmptyHero => include_bytes!("../../../../assets/ui/empty-hero.png"),
         IconKey::CatCompressed => {
             include_bytes!("../../../../assets/file-icons/kategori/compressed.png")
         }
@@ -156,6 +160,16 @@ pub fn paint_icon_at(ui: &Ui, rect: Rect, key: IconKey) {
         let uv = Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0));
         ui.painter().image(tex.id(), rect, uv, Color32::WHITE);
     }
+}
+
+pub fn draw_rounded_graphic(ui: &mut Ui, key: IconKey, size: Vec2, corner_radius: f32) -> Rect {
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    if let Some(tex) = texture_for(ui.ctx(), key) {
+        egui::Image::from_texture(&tex)
+            .corner_radius(corner_radius)
+            .paint_at(ui, rect);
+    }
+    rect
 }
 
 pub fn draw_file_icon(

@@ -808,12 +808,12 @@ impl LajuFileApp {
         let current = match self.clipboard.as_mut() {
             Some(cb) => match cb.get_text() {
                 Ok(text) => Some(text),
-                Err(_) => {
-                    self.clipboard = None;
-                    None
-                }
+                // Transient clipboard lock or non-text clipboard content (e.g. image):
+                // keep the Clipboard handle and preserve `last_clipboard` so we don't
+                // re-trigger the Add dialog for an already-seen URL.
+                Err(_) => return,
             },
-            None => None,
+            None => return,
         };
         if !self.clipboard_initialized {
             self.clipboard_initialized = true;

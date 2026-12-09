@@ -43,17 +43,17 @@ impl Palette {
     fn for_theme(theme: &Theme) -> Self {
         match theme {
             Theme::Light => Self {
-                window: Color32::from_rgb(0xF7, 0xF8, 0xFA),
+                window: Color32::from_rgb(0xF6, 0xF8, 0xFB),
                 bar: Color32::WHITE,
-                sidebar: Color32::from_rgb(0xF2, 0xF5, 0xF9),
+                sidebar: Color32::from_rgb(0xEF, 0xF3, 0xF8),
                 surface: Color32::WHITE,
-                surface_alt: Color32::from_rgb(0xF8, 0xFA, 0xFC),
-                border: Color32::from_rgb(0xE1, 0xE7, 0xEF),
-                text: Color32::from_rgb(0x18, 0x21, 0x2B),
-                muted: Color32::from_rgb(0x66, 0x70, 0x85),
-                faint: Color32::from_rgb(0x98, 0xA2, 0xB3),
-                accent: Color32::from_rgb(0x0B, 0x6B, 0xCB),
-                selected: Color32::from_rgb(0xED, 0xF4, 0xFF),
+                surface_alt: Color32::from_rgb(0xF1, 0xF5, 0xF9),
+                border: Color32::from_rgb(0xDC, 0xE4, 0xEE),
+                text: Color32::from_rgb(0x0F, 0x17, 0x2A),
+                muted: Color32::from_rgb(0x64, 0x74, 0x8B),
+                faint: Color32::from_rgb(0x94, 0xA3, 0xB8),
+                accent: Color32::from_rgb(0x1D, 0x63, 0xED),
+                selected: Color32::from_rgb(0xE8, 0xF0, 0xFE),
                 sky: Color32::from_rgb(0x02, 0x84, 0xC7),
                 blue: Color32::from_rgb(0x25, 0x63, 0xEB),
                 indigo: Color32::from_rgb(0x4F, 0x46, 0xE5),
@@ -63,20 +63,20 @@ impl Palette {
                 red_bright: Color32::from_rgb(0xDC, 0x26, 0x26),
                 track: Color32::from_rgb(0xE2, 0xE8, 0xF0),
                 track_ring: Color32::from_rgb(0xCB, 0xD5, 0xE1),
-                speed_bg: Color32::from_rgb(0xF8, 0xFA, 0xFC),
+                speed_bg: Color32::from_rgb(0xF1, 0xF5, 0xF9),
             },
             Theme::Dark => Self {
-                window: Color32::from_rgb(0x0E, 0x13, 0x19),
-                bar: Color32::from_rgb(0x14, 0x1A, 0x21),
-                sidebar: Color32::from_rgb(0x11, 0x17, 0x1E),
-                surface: Color32::from_rgb(0x16, 0x1D, 0x26),
-                surface_alt: Color32::from_rgb(0x1B, 0x23, 0x2D),
-                border: Color32::from_rgb(0x26, 0x30, 0x3B),
-                text: Color32::from_rgb(0xE7, 0xED, 0xF5),
-                muted: Color32::from_rgb(0x94, 0xA3, 0xB8),
+                window: Color32::from_rgb(0x0B, 0x0F, 0x17),
+                bar: Color32::from_rgb(0x10, 0x16, 0x22),
+                sidebar: Color32::from_rgb(0x0E, 0x14, 0x1F),
+                surface: Color32::from_rgb(0x13, 0x1B, 0x29),
+                surface_alt: Color32::from_rgb(0x18, 0x22, 0x34),
+                border: Color32::from_rgb(0x23, 0x30, 0x44),
+                text: Color32::from_rgb(0xEB, 0xF1, 0xF8),
+                muted: Color32::from_rgb(0x8E, 0xA0, 0xB8),
                 faint: Color32::from_rgb(0x64, 0x74, 0x8B),
-                accent: Color32::from_rgb(0x4C, 0x9A, 0xFF),
-                selected: Color32::from_rgb(0x13, 0x26, 0x3D),
+                accent: Color32::from_rgb(0x3B, 0x82, 0xF6),
+                selected: Color32::from_rgb(0x14, 0x26, 0x42),
                 sky: Color32::from_rgb(0x38, 0xBD, 0xF8),
                 blue: Color32::from_rgb(0x25, 0x63, 0xEB),
                 indigo: Color32::from_rgb(0x63, 0x66, 0xF1),
@@ -84,9 +84,9 @@ impl Palette {
                 emerald_bright: Color32::from_rgb(0x34, 0xD3, 0x99),
                 amber_bright: Color32::from_rgb(0xFB, 0xBF, 0x24),
                 red_bright: Color32::from_rgb(0xF8, 0x71, 0x71),
-                track: Color32::from_rgb(0x1E, 0x29, 0x3B),
-                track_ring: Color32::from_rgb(0x33, 0x41, 0x55),
-                speed_bg: Color32::from_rgb(0x0F, 0x17, 0x2A),
+                track: Color32::from_rgb(0x1B, 0x26, 0x3B),
+                track_ring: Color32::from_rgb(0x2F, 0x3E, 0x56),
+                speed_bg: Color32::from_rgb(0x0E, 0x16, 0x27),
             },
         }
     }
@@ -125,13 +125,14 @@ pub fn draw(app: &mut LajuFileApp, ui: &mut egui::Ui) -> Vec<Action> {
         available_update.as_deref(),
         &mut actions,
     );
+    let visible_for_toolbar = visible_downloads(app, downloads);
     draw_toolbar(
         ui,
         app.selected,
         &app.selected_ids,
         downloads,
-        &lang,
-        &palette,
+        &visible_for_toolbar,
+        (&lang, &palette),
         &mut actions,
     );
 
@@ -199,11 +200,21 @@ pub fn draw(app: &mut LajuFileApp, ui: &mut egui::Ui) -> Vec<Action> {
                 .anchor(Align2::RIGHT_BOTTOM, Vec2::new(-24.0, -48.0))
                 .show(ui.ctx(), |ui| {
                     egui::Frame::new()
-                        .fill(palette.text)
-                        .corner_radius(6)
-                        .inner_margin(Margin::symmetric(12, 8))
+                        .fill(palette.surface)
+                        .stroke(Stroke::new(1.0, palette.accent.gamma_multiply(0.55)))
+                        .corner_radius(10)
+                        .inner_margin(Margin::symmetric(14, 9))
                         .show(ui, |ui| {
-                            ui.label(RichText::new(text).size(12.0).color(palette.bar));
+                            ui.horizontal(|ui| {
+                                let (dot, _) =
+                                    ui.allocate_exact_size(Vec2::splat(7.0), Sense::hover());
+                                ui.painter()
+                                    .circle_filled(dot.center(), 3.5, palette.accent);
+                                ui.add_space(8.0);
+                                ui.label(
+                                    RichText::new(text).size(12.0).strong().color(palette.text),
+                                );
+                            });
                         });
                 });
         }
@@ -262,18 +273,74 @@ fn draw_content(
                     draw_search_box(ui, app, palette);
                 });
             });
-            ui.label(
-                RichText::new(format!(
-                    "{} items · {} unfinished",
-                    visible.len(),
-                    downloads
-                        .iter()
-                        .filter(|download| Filter::Unfinished.matches(download))
-                        .count()
-                ))
-                .size(11.0)
-                .color(palette.muted),
-            );
+            ui.add_space(4.0);
+            let active_count = downloads
+                .iter()
+                .filter(|d| d.status == DownloadStatus::Downloading)
+                .count();
+            let finished_count = downloads
+                .iter()
+                .filter(|d| d.status == DownloadStatus::Done)
+                .count();
+            let total_speed: u64 = speeds.values().sum();
+            let speed_label = if total_speed > 0 {
+                format!("{}/s", crate::i18n::format_size_locale(total_speed, lang))
+            } else {
+                "Idle".to_string()
+            };
+            ui.horizontal(|ui| {
+                draw_metric_pill(
+                    ui,
+                    &format!("{} items", visible.len()),
+                    palette.muted,
+                    palette.surface_alt,
+                    palette.border,
+                );
+                ui.add_space(6.0);
+                draw_metric_pill(
+                    ui,
+                    &format!("{active_count} active"),
+                    if active_count > 0 {
+                        palette.accent
+                    } else {
+                        palette.muted
+                    },
+                    if active_count > 0 {
+                        palette.selected
+                    } else {
+                        palette.surface_alt
+                    },
+                    if active_count > 0 {
+                        palette.accent.gamma_multiply(0.35)
+                    } else {
+                        palette.border
+                    },
+                );
+                ui.add_space(6.0);
+                draw_metric_pill(
+                    ui,
+                    &speed_label,
+                    if total_speed > 0 {
+                        palette.emerald_bright
+                    } else {
+                        palette.muted
+                    },
+                    palette.surface_alt,
+                    if total_speed > 0 {
+                        palette.emerald.gamma_multiply(0.4)
+                    } else {
+                        palette.border
+                    },
+                );
+                ui.add_space(6.0);
+                draw_metric_pill(
+                    ui,
+                    &format!("{finished_count} completed"),
+                    palette.muted,
+                    palette.surface_alt,
+                    palette.border,
+                );
+            });
             ui.add_space(12.0);
 
             let card_stroke = if is_dragging_file {
@@ -518,6 +585,17 @@ fn draw_sort_dropdown(ui: &mut egui::Ui, sort_order: &mut SortOrder, palette: &P
     ui.ctx().data_mut(|data| data.insert_temp(menu_id, is_open));
 }
 
+fn draw_metric_pill(ui: &mut egui::Ui, text: &str, fg: Color32, bg: Color32, border: Color32) {
+    egui::Frame::new()
+        .fill(bg)
+        .stroke(Stroke::new(1.0, border))
+        .corner_radius(12)
+        .inner_margin(Margin::symmetric(9, 3))
+        .show(ui, |ui| {
+            ui.label(RichText::new(text).size(10.5).strong().color(fg));
+        });
+}
+
 fn draw_empty_table_state(
     ui: &mut egui::Ui,
     app: &mut LajuFileApp,
@@ -525,12 +603,25 @@ fn draw_empty_table_state(
     palette: &Palette,
     actions: &mut Vec<Action>,
 ) {
-    let h = (ui.available_height() - 34.0).max(160.0);
+    let h = (ui.available_height() - 34.0).max(240.0);
     ui.allocate_ui_with_layout(
         Vec2::new(ui.available_width(), h),
         Layout::top_down(Align::Center),
         |ui| {
-            ui.add_space((h * 0.34).max(24.0));
+            ui.add_space((h * 0.16).max(20.0));
+            let hero_rect = super::icons::draw_rounded_graphic(
+                ui,
+                super::icons::IconKey::EmptyHero,
+                Vec2::splat(112.0),
+                20.0,
+            );
+            ui.painter().rect_stroke(
+                hero_rect,
+                20.0,
+                Stroke::new(1.5, palette.accent.gamma_multiply(0.35)),
+                egui::StrokeKind::Outside,
+            );
+            ui.add_space(16.0);
             let has_search = !app.search_query.trim().is_empty();
             let title = if has_search {
                 format!("No downloads match \"{}\"", app.search_query.trim())
@@ -542,25 +633,85 @@ fn draw_empty_table_state(
             } else {
                 crate::i18n::t_ctx(ui.ctx(), "No downloads yet").into_owned()
             };
-            ui.label(RichText::new(title).size(14.0).strong().color(palette.text));
+            ui.label(RichText::new(title).size(16.0).strong().color(palette.text));
             ui.add_space(6.0);
             let sub = if has_search {
                 "Try a different filename, host, category, or clear the search filter."
             } else {
                 "Click Add URL (Ctrl+N) or drop a .url / .txt link file onto this window."
             };
-            ui.label(RichText::new(sub).size(11.5).color(palette.muted));
-            ui.add_space(12.0);
+            ui.label(RichText::new(sub).size(12.0).color(palette.muted));
+            ui.add_space(16.0);
             if has_search {
-                if ui.button("Clear search").clicked() {
+                let clear_btn = egui::Button::new(
+                    RichText::new("Clear search")
+                        .size(12.0)
+                        .strong()
+                        .color(Color32::WHITE),
+                )
+                .fill(palette.accent)
+                .corner_radius(8)
+                .min_size(Vec2::new(124.0, 34.0));
+                if ui
+                    .add(clear_btn)
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+                {
                     app.search_query.clear();
                 }
             } else if total_downloads > 0 && app.filter != Filter::All {
-                if ui.button("Show All downloads").clicked() {
+                let all_btn = egui::Button::new(
+                    RichText::new("Show All downloads")
+                        .size(12.0)
+                        .strong()
+                        .color(Color32::WHITE),
+                )
+                .fill(palette.accent)
+                .corner_radius(8)
+                .min_size(Vec2::new(152.0, 34.0));
+                if ui
+                    .add(all_btn)
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+                {
                     app.filter = Filter::All;
                 }
-            } else if ui.button("Add URL (Ctrl+N)").clicked() {
-                actions.push(Action::OpenAdd);
+            } else {
+                ui.horizontal(|ui| {
+                    let add_btn = egui::Button::new(
+                        RichText::new("+ Add URL (Ctrl+N)")
+                            .size(12.5)
+                            .strong()
+                            .color(Color32::WHITE),
+                    )
+                    .fill(palette.accent)
+                    .corner_radius(8)
+                    .min_size(Vec2::new(150.0, 36.0));
+                    if ui
+                        .add(add_btn)
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked()
+                    {
+                        actions.push(Action::OpenAdd);
+                    }
+                    ui.add_space(10.0);
+                    let batch_btn = egui::Button::new(
+                        RichText::new("Batch download")
+                            .size(12.5)
+                            .color(palette.text),
+                    )
+                    .fill(palette.surface_alt)
+                    .stroke(Stroke::new(1.0, palette.border))
+                    .corner_radius(8)
+                    .min_size(Vec2::new(130.0, 36.0));
+                    if ui
+                        .add(batch_btn)
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked()
+                    {
+                        actions.push(Action::OpenBatch);
+                    }
+                });
             }
         },
     );

@@ -280,28 +280,36 @@
       ext = "m4a";
     }
     const baseTitle = title || pageVideoTitle();
-    const result = await chrome.runtime.sendMessage({
-      type: "video-download",
-      url,
-      selector,
-      filename: baseTitle ? `${baseTitle}.${ext}` : undefined,
-      referrer: location.href,
-      size: typeof sizeBytes === "number" && sizeBytes > 0 ? sizeBytes : undefined,
-    });
-    handleSendResult(menu, result, `Added to LajuFile (${label}).`);
+    try {
+      const result = await chrome.runtime.sendMessage({
+        type: "video-download",
+        url,
+        selector,
+        filename: baseTitle ? `${baseTitle}.${ext}` : undefined,
+        referrer: location.href,
+        size: typeof sizeBytes === "number" && sizeBytes > 0 ? sizeBytes : undefined,
+      });
+      handleSendResult(menu, result, `Added to LajuFile (${label}).`);
+    } catch {
+      showStatusRow(menu, "LajuFile extension reloaded. Please refresh the page.", true);
+    }
   }
 
   async function downloadDirectVideo(url, ext, title, menu) {
     showStatusRow(menu, `Sending "${truncateTitle(title, 28)}" to LajuFile...`);
     const baseTitle = title || pageVideoTitle();
     const safeExt = ext || "mp4";
-    const result = await chrome.runtime.sendMessage({
-      type: "direct-video-download",
-      url,
-      filename: baseTitle ? `${baseTitle}.${safeExt}` : undefined,
-      referrer: location.href,
-    });
-    handleSendResult(menu, result, "Added video to LajuFile.");
+    try {
+      const result = await chrome.runtime.sendMessage({
+        type: "direct-video-download",
+        url,
+        filename: baseTitle ? `${baseTitle}.${safeExt}` : undefined,
+        referrer: location.href,
+      });
+      handleSendResult(menu, result, "Added video to LajuFile.");
+    } catch {
+      showStatusRow(menu, "LajuFile extension reloaded. Please refresh the page.", true);
+    }
   }
 
   function guessVideoExt(rawUrl) {

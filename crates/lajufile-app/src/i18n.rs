@@ -910,7 +910,7 @@ pub(crate) fn font_profile_for(lang: &str) -> FontProfile {
         "ko" => FontProfile::Korean,
         "hi" | "bn" | "ta" | "te" | "kn" | "ml" | "mr" | "gu" | "pa" | "or" | "as" | "ne"
         | "si" | "kok" => FontProfile::Indic,
-        "ar" | "fa" | "he" | "ur" | "ku" | "ps" | "th" | "lo" => FontProfile::RtlOrThai,
+        "ar" | "fa" | "he" | "ur" | "ku" | "ps" | "ug" | "th" | "lo" => FontProfile::RtlOrThai,
         _ => FontProfile::Latin,
     }
 }

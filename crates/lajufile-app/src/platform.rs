@@ -289,7 +289,7 @@ pub fn notify_download_complete(title: &str, body: &str) {
     #[cfg(target_os = "macos")]
     {
         use std::process::{Command, Stdio};
-        let _ = Command::new("osascript")
+        if let Ok(mut child) = Command::new("osascript")
             .env("LF_TITLE", title)
             .env("LF_BODY", body)
             .args([
@@ -299,17 +299,27 @@ pub fn notify_download_complete(title: &str, body: &str) {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .spawn();
+            .spawn()
+        {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+        }
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         use std::process::{Command, Stdio};
-        let _ = Command::new("notify-send")
+        if let Ok(mut child) = Command::new("notify-send")
             .args(["-a", "LajuFile", "--", title, body])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .spawn();
+            .spawn()
+        {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+        }
     }
 }
 

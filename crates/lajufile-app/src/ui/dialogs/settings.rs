@@ -519,7 +519,7 @@ fn draw_save_location_card(
                             )
                             .changed()
                         {
-                            settings.download_dir = PathBuf::from(folder.trim());
+                            settings.download_dir = PathBuf::from(folder);
                         }
                     });
                 });

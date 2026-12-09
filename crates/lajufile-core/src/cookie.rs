@@ -43,10 +43,15 @@ mod platform {
                 std::io::Error::last_os_error().to_string(),
             ));
         }
-        let bytes =
-            unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec() };
-        unsafe {
-            LocalFree(output.pbData as *mut c_void);
+        let bytes = if output.pbData.is_null() || output.cbData == 0 {
+            Vec::new()
+        } else {
+            unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec() }
+        };
+        if !output.pbData.is_null() {
+            unsafe {
+                LocalFree(output.pbData as *mut c_void);
+            }
         }
         Ok(bytes)
     }
@@ -74,10 +79,15 @@ mod platform {
                 std::io::Error::last_os_error().to_string(),
             ));
         }
-        let bytes =
-            unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec() };
-        unsafe {
-            LocalFree(output.pbData as *mut c_void);
+        let bytes = if output.pbData.is_null() || output.cbData == 0 {
+            Vec::new()
+        } else {
+            unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec() }
+        };
+        if !output.pbData.is_null() {
+            unsafe {
+                LocalFree(output.pbData as *mut c_void);
+            }
         }
         String::from_utf8(bytes).map_err(|_| CookieError::Utf8)
     }

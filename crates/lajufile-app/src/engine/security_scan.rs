@@ -143,16 +143,22 @@ fn defender_scan_blocking(_path: &Path) -> ScanOutcome {
 }
 
 async fn lookup_virustotal_hash(
-    _client: &reqwest::Client,
+    proxy_url: Option<&str>,
     sha256: &str,
     api_key: &str,
 ) -> Result<ScanOutcome, String> {
     const MAX_VT_BODY_BYTES: usize = 512 * 1024;
     let url = format!("https://www.virustotal.com/api/v3/files/{sha256}");
-    let no_redirect = reqwest::Client::builder()
+    let mut builder = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(10))
-        .timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(15));
+    if let Some(proxy_str) = proxy_url.map(str::trim).filter(|s| !s.is_empty()) {
+        let proxy =
+            reqwest::Proxy::all(proxy_str).map_err(|e| format!("VirusTotal proxy invalid: {e}"))?;
+        builder = builder.proxy(proxy);
+    }
+    let no_redirect = builder
         .build()
         .map_err(|e| format!("VirusTotal HTTP client failed: {e}"))?;
     let mut resp = no_redirect
@@ -188,7 +194,7 @@ async fn lookup_virustotal_hash(
 }
 
 pub async fn scan_file_async(
-    client: reqwest::Client,
+    proxy_url: Option<String>,
     path: PathBuf,
     vt_api_key: Option<String>,
 ) -> String {
@@ -219,7 +225,7 @@ pub async fn scan_file_async(
     {
         let path_for_hash = path.clone();
         match tokio::task::spawn_blocking(move || sha256_file(&path_for_hash)).await {
-            Ok(Ok(hash)) => match lookup_virustotal_hash(&client, &hash, &key).await {
+            Ok(Ok(hash)) => match lookup_virustotal_hash(proxy_url.as_deref(), &hash, &key).await {
                 Ok(ScanOutcome::Threat(msg)) => return format!("{name}: WARNING: {msg}"),
                 Ok(ScanOutcome::Clean(msg) | ScanOutcome::Skipped(msg)) => notes.push(msg),
                 Err(err) => notes.push(err),

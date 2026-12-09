@@ -366,6 +366,7 @@ impl Settings {
         settings.civitai_token = unseal_secret(&settings.civitai_token).unwrap_or_default();
         settings.vt_api_key = unseal_secret(&settings.vt_api_key).unwrap_or_default();
         settings.proxy_url = unseal_secret(&settings.proxy_url).unwrap_or_default();
+        settings.clamp_in_place();
         Some(settings)
     }
 
@@ -524,6 +525,8 @@ impl Settings {
             settings.captured_extensions.clear();
             needs_resave = true;
         }
+
+        settings.clamp_in_place();
 
         if any_unseal_failed {
             eprintln!(

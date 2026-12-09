@@ -767,7 +767,13 @@ impl EngineState {
     }
 
     fn request_exit(&mut self) {
-        self.pause_all();
+        if self.settings.auto_resume {
+            // Stop active transfers without marking them Paused so normalize_startup
+            // resumes them on next launch when auto_resume is enabled.
+            self.stop_active_for_exit();
+        } else {
+            self.pause_all();
+        }
         self.exit_requested = true;
         self.immediate_publish = true;
         self.notify_wake_callback();
@@ -1077,12 +1083,12 @@ impl EngineState {
         }
         self.in_flight_post_tasks += 1;
         let target = path.to_path_buf();
-        let client = self.client.clone();
+        let proxy_url = self.configured_proxy();
         let vt_key = (!self.settings.vt_api_key.trim().is_empty())
             .then(|| self.settings.vt_api_key.trim().to_string());
         let events = self.events.clone();
         self.runtime.spawn(async move {
-            let message = security_scan::scan_file_async(client, target, vt_key).await;
+            let message = security_scan::scan_file_async(proxy_url, target, vt_key).await;
             let _ = events.send(Event::SecurityScanned { message });
         });
     }
