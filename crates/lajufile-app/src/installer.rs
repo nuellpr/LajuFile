@@ -676,7 +676,12 @@ fn register_installation(options: &InstallOptions) -> Result<(), String> {
     let exe = options.install_dir.join(APP_BIN);
     let uninst = options.install_dir.join(UNINSTALL_BIN);
     let dir_str = options.install_dir.to_string_lossy();
-    let dir_arg = dir_str.trim_end_matches(['\\', '/']);
+    let trimmed = dir_str.trim_end_matches(['\\', '/']);
+    let dir_arg = if trimmed.ends_with(':') {
+        format!("{trimmed}\\")
+    } else {
+        trimmed.to_string()
+    };
     let exe_str = exe.to_string_lossy();
     let uninst_cmd = format!("\"{}\" --uninstall --dir \"{}\"", uninst.display(), dir_arg);
     let quiet_cmd = format!(
@@ -759,10 +764,17 @@ fn register_installation(options: &InstallOptions) -> Result<(), String> {
         let _ = fs::remove_file(&bin_link);
         let _ = std::os::unix::fs::symlink(&exe, &bin_link);
 
+        let esc_exec = exe
+            .to_string_lossy()
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('$', "\\$")
+            .replace('`', "\\`")
+            .replace('%', "%%")
+            .replace(['\r', '\n'], "");
+        let esc_icon = icon_path.to_string_lossy().replace(['\r', '\n'], "");
         let desktop_entry = format!(
-            "[Desktop Entry]\nType=Application\nName=LajuFile\nComment=Fast multi-connection download manager\nExec=\"{}\"\nIcon={}\nTerminal=false\nCategories=Network;FileTransfer;\n",
-            exe.display(),
-            icon_path.display()
+            "[Desktop Entry]\nType=Application\nName=LajuFile\nComment=Fast multi-connection download manager\nExec=\"{esc_exec}\"\nIcon={esc_icon}\nTerminal=false\nCategories=Network;FileTransfer;\n",
         );
         if options.start_menu_shortcut {
             let apps_dir = home.join(".local/share/applications");

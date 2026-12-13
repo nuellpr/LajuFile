@@ -249,6 +249,70 @@ fn check_extract_budget(
     Ok(())
 }
 
+const ARCHIVE_LIST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+const ARCHIVE_EXTRACT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
+const MAX_LISTING_STDOUT_BYTES: u64 = 32 * 1024 * 1024;
+
+fn run_with_timeout(
+    cmd: &mut Command,
+    timeout: std::time::Duration,
+    capture_stdout: bool,
+) -> Result<(std::process::ExitStatus, Vec<u8>), String> {
+    use std::io::Read;
+    cmd.stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    if capture_stdout {
+        cmd.stdout(std::process::Stdio::piped());
+    } else {
+        cmd.stdout(std::process::Stdio::null());
+    }
+    let mut child = cmd.spawn().map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            format!("spawn not found: {e}")
+        } else {
+            format!("spawn failed: {e}")
+        }
+    })?;
+    let reader = child.stdout.take().map(|stdout| {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let mut limited = stdout.take(MAX_LISTING_STDOUT_BYTES + 1);
+            let _ = limited.read_to_end(&mut buf);
+            buf
+        })
+    });
+    let deadline = std::time::Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if std::time::Instant::now() >= deadline {
+                    crate::tools::kill_tree(child.id());
+                    let _ = child.wait();
+                    if let Some(r) = reader {
+                        let _ = r.join();
+                    }
+                    return Err(format!("timed out after {}s", timeout.as_secs()));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            Err(e) => {
+                crate::tools::kill_tree(child.id());
+                let _ = child.wait();
+                if let Some(r) = reader {
+                    let _ = r.join();
+                }
+                return Err(format!("wait failed: {e}"));
+            }
+        }
+    };
+    let stdout = reader.and_then(|r| r.join().ok()).unwrap_or_default();
+    if capture_stdout && stdout.len() as u64 > MAX_LISTING_STDOUT_BYTES {
+        return Err("archive listing exceeded size limit".to_string());
+    }
+    Ok((status, stdout))
+}
+
 fn validate_tar_listing(archive: &Path) -> Result<(), String> {
     let archive_bytes = std::fs::metadata(archive)
         .map_err(|e| format!("Archive metadata failed: {e}"))?
@@ -259,14 +323,13 @@ fn validate_tar_listing(archive: &Path) -> Result<(), String> {
     names_cmd.arg("--force-local");
     names_cmd.arg("-tf").arg(archive);
     crate::tools::no_window(&mut names_cmd);
-    let names_out = names_cmd
-        .output()
+    let (names_status, names_stdout) = run_with_timeout(&mut names_cmd, ARCHIVE_LIST_TIMEOUT, true)
         .map_err(|e| format!("tar list failed: {e}"))?;
-    if !names_out.status.success() {
+    if !names_status.success() {
         return Err("Archive listing failed (corrupt or unsupported archive)".to_string());
     }
     let mut entry_count = 0usize;
-    for line in String::from_utf8_lossy(&names_out.stdout).lines() {
+    for line in String::from_utf8_lossy(&names_stdout).lines() {
         let entry = line.trim_end_matches('\r');
         if entry.is_empty() {
             continue;
@@ -287,14 +350,62 @@ fn validate_tar_listing(archive: &Path) -> Result<(), String> {
     verbose_cmd.arg("--force-local");
     verbose_cmd.arg("-tvf").arg(archive).env("LC_ALL", "C");
     crate::tools::no_window(&mut verbose_cmd);
-    let verbose_out = verbose_cmd
-        .output()
-        .map_err(|e| format!("tar inspect failed: {e}"))?;
-    if !verbose_out.status.success() {
+    let (verbose_status, verbose_stdout) =
+        run_with_timeout(&mut verbose_cmd, ARCHIVE_LIST_TIMEOUT, true)
+            .map_err(|e| format!("tar inspect failed: {e}"))?;
+    if !verbose_status.success() {
         return Err("Archive inspection failed (could not verify links or sizes)".to_string());
     }
     let total_uncompressed =
-        inspect_tar_verbose_listing(&String::from_utf8_lossy(&verbose_out.stdout))?;
+        inspect_tar_verbose_listing(&String::from_utf8_lossy(&verbose_stdout))?;
+    check_extract_budget(archive_bytes, entry_count, total_uncompressed, archive)
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn validate_zip_listing_python(archive: &Path, archive_bytes: u64) -> Result<(), String> {
+    const PY_SCRIPT: &str = r#"import stat, sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as zf:
+    for info in zf.infolist():
+        if "\n" in info.filename or "\r" in info.filename or "\0" in info.filename:
+            sys.exit(3)
+        mode = (info.external_attr >> 16) & 0o170000
+        if mode and mode not in (stat.S_IFREG, stat.S_IFDIR):
+            sys.exit(2)
+        sys.stdout.write(f"{info.file_size}\t{info.filename}\n")
+"#;
+    let mut cmd = Command::new("python3");
+    cmd.arg("-c").arg(PY_SCRIPT).arg(archive);
+    let (status, stdout) = run_with_timeout(&mut cmd, ARCHIVE_LIST_TIMEOUT, true)
+        .map_err(|e| format!("python3 zip inspect failed: {e}"))?;
+    if status.code() == Some(2) {
+        return Err("Blocked ZIP containing symlink or special entry".to_string());
+    }
+    if status.code() == Some(3) {
+        return Err("Blocked unsafe ZIP entry containing control characters".to_string());
+    }
+    if !status.success() {
+        return Err("ZIP inspection failed (corrupt or unsupported archive)".to_string());
+    }
+    let mut entry_count = 0usize;
+    let mut total_uncompressed = 0u64;
+    for line in String::from_utf8_lossy(&stdout).lines() {
+        let Some((size_str, name)) = line.split_once('\t') else {
+            continue;
+        };
+        entry_count += 1;
+        if entry_count > MAX_ARCHIVE_ENTRIES {
+            return Err(format!(
+                "Blocked ZIP with too many entries (>{MAX_ARCHIVE_ENTRIES})"
+            ));
+        }
+        if !is_safe_archive_entry(name) {
+            return Err(format!("Blocked unsafe ZIP entry: {name}"));
+        }
+        let sz = size_str
+            .parse::<u64>()
+            .map_err(|_| format!("Unparseable ZIP entry size: {size_str}"))?;
+        total_uncompressed = total_uncompressed.saturating_add(sz);
+    }
     check_extract_budget(archive_bytes, entry_count, total_uncompressed, archive)
 }
 
@@ -304,17 +415,21 @@ fn validate_zip_listing_unix(archive: &Path) -> Result<(), String> {
         .map_err(|e| format!("Archive metadata failed: {e}"))?
         .len();
 
-    let out = Command::new("unzip")
-        .arg("-Z1")
-        .arg(archive)
-        .stdin(std::process::Stdio::null())
-        .output()
-        .map_err(|e| format!("unzip list failed: {e}"))?;
-    if !out.status.success() {
+    let mut list_cmd = Command::new("unzip");
+    list_cmd.arg("-Z1").arg(archive);
+    let (list_status, list_stdout) =
+        match run_with_timeout(&mut list_cmd, ARCHIVE_LIST_TIMEOUT, true) {
+            Ok(res) => res,
+            Err(err) if err.starts_with("spawn not found:") => {
+                return validate_zip_listing_python(archive, archive_bytes);
+            }
+            Err(err) => return Err(format!("unzip list failed: {err}")),
+        };
+    if !list_status.success() {
         return Err("ZIP listing failed".to_string());
     }
     let mut entry_count = 0usize;
-    for line in String::from_utf8_lossy(&out.stdout).lines() {
+    for line in String::from_utf8_lossy(&list_stdout).lines() {
         let entry = line.trim_end_matches('\r');
         if entry.is_empty() {
             continue;
@@ -329,18 +444,16 @@ fn validate_zip_listing_unix(archive: &Path) -> Result<(), String> {
             return Err(format!("Blocked unsafe ZIP entry: {entry}"));
         }
     }
-    let verbose = Command::new("unzip")
-        .arg("-Z")
-        .arg(archive)
-        .env("LC_ALL", "C")
-        .stdin(std::process::Stdio::null())
-        .output()
-        .map_err(|e| format!("unzip inspect failed: {e}"))?;
-    if !verbose.status.success() {
+    let mut verbose_cmd = Command::new("unzip");
+    verbose_cmd.arg("-Z").arg(archive).env("LC_ALL", "C");
+    let (verbose_status, verbose_stdout) =
+        run_with_timeout(&mut verbose_cmd, ARCHIVE_LIST_TIMEOUT, true)
+            .map_err(|e| format!("unzip inspect failed: {e}"))?;
+    if !verbose_status.success() {
         return Err("ZIP inspection failed (could not verify links or sizes)".to_string());
     }
     let mut total_uncompressed = 0u64;
-    for line in String::from_utf8_lossy(&verbose.stdout).lines() {
+    for line in String::from_utf8_lossy(&verbose_stdout).lines() {
         if let Some(sz) = inspect_zipinfo_line(line)? {
             total_uncompressed = total_uncompressed.saturating_add(sz);
         }
@@ -375,7 +488,7 @@ pub fn extract_archive_safely(archive: &Path) -> Result<PathBuf, String> {
     let dest = dedupe_path(parent, &stem);
     std::fs::create_dir_all(&dest).map_err(|e| format!("Create extract folder failed: {e}"))?;
 
-    let status = match kind {
+    let status_res = match kind {
         ArchiveKind::Tar => {
             let mut cmd = Command::new("tar");
             #[cfg(target_os = "linux")]
@@ -384,20 +497,29 @@ pub fn extract_archive_safely(archive: &Path) -> Result<PathBuf, String> {
             cmd.args(["--no-same-owner", "--no-same-permissions"]);
             cmd.arg("-xf").arg(archive).arg("-C").arg(&dest);
             crate::tools::no_window(&mut cmd);
-            cmd.status()
-                .map_err(|e| format!("tar extract failed: {e}"))?
+            run_with_timeout(&mut cmd, ARCHIVE_EXTRACT_TIMEOUT, false)
+                .map(|(s, _)| s)
+                .map_err(|e| format!("tar extract failed: {e}"))
         }
         ArchiveKind::Zip => {
             #[cfg(all(unix, not(target_os = "macos")))]
             {
-                Command::new("unzip")
-                    .args(["-q", "-o", "-P", ""])
+                let mut cmd = Command::new("unzip");
+                cmd.args(["-q", "-o", "-P", ""])
                     .arg(archive)
                     .arg("-d")
-                    .arg(&dest)
-                    .stdin(std::process::Stdio::null())
-                    .status()
-                    .map_err(|e| format!("unzip extract failed: {e}"))?
+                    .arg(&dest);
+                match run_with_timeout(&mut cmd, ARCHIVE_EXTRACT_TIMEOUT, false) {
+                    Ok((s, _)) => Ok(s),
+                    Err(err) if err.starts_with("spawn not found:") => {
+                        let mut py = Command::new("python3");
+                        py.args(["-m", "zipfile", "-e"]).arg(archive).arg(&dest);
+                        run_with_timeout(&mut py, ARCHIVE_EXTRACT_TIMEOUT, false)
+                            .map(|(s, _)| s)
+                            .map_err(|e| format!("python3 zip extract failed: {e}"))
+                    }
+                    Err(err) => Err(format!("unzip extract failed: {err}")),
+                }
             }
             #[cfg(not(all(unix, not(target_os = "macos"))))]
             {
@@ -408,9 +530,17 @@ pub fn extract_archive_safely(archive: &Path) -> Result<PathBuf, String> {
                 cmd.args(["--no-same-owner", "--no-same-permissions"]);
                 cmd.arg("-xf").arg(archive).arg("-C").arg(&dest);
                 crate::tools::no_window(&mut cmd);
-                cmd.status()
-                    .map_err(|e| format!("tar zip extract failed: {e}"))?
+                run_with_timeout(&mut cmd, ARCHIVE_EXTRACT_TIMEOUT, false)
+                    .map(|(s, _)| s)
+                    .map_err(|e| format!("tar zip extract failed: {e}"))
             }
+        }
+    };
+    let status = match status_res {
+        Ok(s) => s,
+        Err(err) => {
+            let _ = std::fs::remove_dir_all(&dest);
+            return Err(err);
         }
     };
     if !status.success() {

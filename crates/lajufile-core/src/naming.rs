@@ -27,7 +27,19 @@ pub fn sanitize_file_name(name: &str) -> String {
     let out = if trimmed.is_empty() {
         "download".to_string()
     } else {
-        trimmed
+        // Strip trailing dots/spaces before the extension (e.g. "video....mp4" -> "video.mp4")
+        // so Windows tools like yt-dlp don't fail with EINVAL on dot-ended stems.
+        let (stem, ext) = split_name(&trimmed);
+        if !ext.is_empty() {
+            let clean_stem = stem.trim_end_matches([' ', '.']);
+            if clean_stem.is_empty() {
+                format!("download{ext}")
+            } else {
+                format!("{clean_stem}{ext}")
+            }
+        } else {
+            trimmed
+        }
     };
 
     let mut out = truncate_file_name(&out, MAX_FILE_NAME_CHARS);

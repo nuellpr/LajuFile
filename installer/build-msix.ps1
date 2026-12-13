@@ -68,6 +68,10 @@ try {
     New-Item -ItemType Directory -Force -Path $assetsOut | Out-Null
 
     Copy-Item $exePath "$staging\lajufile.exe"
+    if (Test-Path "$root\extension") {
+        Copy-Item -Recurse -Force "$root\extension" "$staging\extension"
+        Remove-Item -Force -ErrorAction SilentlyContinue "$staging\extension\package.ps1"
+    }
 
     $manifest = (Get-Content -Raw "$PSScriptRoot\msix\AppxManifest.xml").Replace("{{VERSION}}", $msixVersion)
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)

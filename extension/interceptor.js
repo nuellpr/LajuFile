@@ -121,7 +121,9 @@ document.addEventListener(
 
     // Hold Alt + Click leaves any download or link directly to the browser.
     if (event.altKey) {
-      chrome.runtime.sendMessage({ type: "bypass-url", url: parsed.href }).catch(() => {});
+      event.preventDefault();
+      event.stopPropagation();
+      openBypassed(anchor, parsed.href);
       return;
     }
 

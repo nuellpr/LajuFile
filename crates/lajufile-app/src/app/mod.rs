@@ -703,6 +703,7 @@ impl LajuFileApp {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                         }
                         Ok(false) => {
+                            self.update_state = UpdateUiState::Idle;
                             self.show_update_dialog = false;
                             self.toast = Some((
                                 "Update installer opened — follow the installer window."
@@ -871,6 +872,7 @@ impl LajuFileApp {
         );
         match crate::ui::download_info::download_info_dialog(ctx, &mut draft, dark) {
             Some(DownloadInfoChoice::Browse) => {
+                self.folder_picker_target = None;
                 self.folder_picker = Some(FolderPicker::new(PathBuf::from(draft.folder.trim())));
                 self.capture_info = Some((key, draft));
             }

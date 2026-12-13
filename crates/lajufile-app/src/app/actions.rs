@@ -9,6 +9,7 @@ impl LajuFileApp {
             .unwrap_or(false);
         if prompt && request.save_dir.is_none() {
             self.pending_add = Some(request);
+            self.folder_picker_target = None;
             self.folder_picker = Some(FolderPicker::new(self.default_save_dir()));
             return;
         }
@@ -152,6 +153,19 @@ impl LajuFileApp {
                     }
                 }
                 Action::RemoveCompleted => {
+                    if let Some(snapshot) = &self.snapshot {
+                        for d in &snapshot.downloads {
+                            if d.status == DownloadStatus::Done {
+                                self.selected_ids.remove(&d.id);
+                                if self.selected == Some(d.id) {
+                                    self.selected = None;
+                                }
+                            }
+                        }
+                        if self.selected.is_none() {
+                            self.selected = self.selected_ids.iter().next().copied();
+                        }
+                    }
                     self.send(Command::RemoveCompleted);
                     self.completed_id = None;
                 }
@@ -180,6 +194,9 @@ impl LajuFileApp {
                     self.start_update_check();
                 }
                 Action::StartSelfUpdate { url, file_name } => {
+                    if updater::is_msix_packaged() {
+                        continue;
+                    }
                     if let UpdateUiState::Available(info) = &self.update_state {
                         let checksums_url = info.checksums_url.clone();
                         let proxy = self.configured_proxy();
@@ -424,7 +441,7 @@ impl LajuFileApp {
                 Action::SaveSettings(mut settings) => {
                     if let Err(err) = lajufile_core::http::validate_proxy_url(&settings.proxy_url) {
                         self.toast = Some((err, Instant::now()));
-                        return;
+                        continue;
                     }
                     normalize_settings(&mut settings);
                     sync_autostart(settings.autostart);
@@ -481,7 +498,13 @@ impl LajuFileApp {
                     self.bridge_test = Some(rx);
                 }
                 Action::RegenerateToken => {
-                    self.settings_draft.bridge_token = generate_token();
+                    let new_token = generate_token();
+                    self.settings_draft.bridge_token = new_token.clone();
+                    if let Some(snapshot) = &self.snapshot {
+                        let mut persisted = snapshot.settings.clone();
+                        persisted.bridge_token = new_token;
+                        self.send(Command::UpdateSettings(persisted));
+                    }
                 }
                 Action::UpdateTools => self.send(Command::UpdateTools),
             }
@@ -582,6 +605,8 @@ impl LajuFileApp {
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             if self.folder_picker.is_some() {
                 self.folder_picker = None;
+                self.folder_picker_target = None;
+                self.pending_add = None;
                 return;
             }
             if self.delete_confirm.is_some() {

@@ -252,6 +252,8 @@ function renderGrabList() {
     cb.addEventListener("change", () => {
       if (cb.checked) selectedAssetUrls.add(item.url);
       else selectedAssetUrls.delete(item.url);
+      $("grabSelectAll").checked =
+        items.length > 0 && items.every((entry) => selectedAssetUrls.has(entry.url));
       updateGrabDownloadButton(items);
     });
     const name = document.createElement("span");

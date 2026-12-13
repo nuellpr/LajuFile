@@ -39,6 +39,29 @@ pub fn validate_proxy_url(raw: &str) -> Result<Option<String>, String> {
     Ok(Some(parsed.to_string()))
 }
 
+fn embedded_ipv4(v6: std::net::Ipv6Addr) -> Option<std::net::Ipv4Addr> {
+    if let Some(mapped) = v6.to_ipv4_mapped() {
+        return Some(mapped);
+    }
+    let seg = v6.segments();
+    let from_pair = |hi: u16, lo: u16| {
+        std::net::Ipv4Addr::new((hi >> 8) as u8, hi as u8, (lo >> 8) as u8, lo as u8)
+    };
+    // IPv4-compatible IPv6 (::a.b.c.d), excluding :: and ::1.
+    if seg[..6] == [0; 6] && !v6.is_unspecified() && !v6.is_loopback() {
+        return Some(from_pair(seg[6], seg[7]));
+    }
+    // NAT64 well-known prefix (64:ff9b::/96).
+    if seg[0] == 0x0064 && seg[1] == 0xff9b && seg[2..6] == [0; 4] {
+        return Some(from_pair(seg[6], seg[7]));
+    }
+    // 6to4 prefix (2002::/16).
+    if seg[0] == 0x2002 {
+        return Some(from_pair(seg[1], seg[2]));
+    }
+    None
+}
+
 pub fn is_forbidden_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {
@@ -54,12 +77,14 @@ pub fn is_forbidden_ip(ip: IpAddr) -> bool {
                 || reserved
         }
         IpAddr::V6(v6) => {
-            if let Some(mapped) = v6.to_ipv4_mapped() {
-                return is_forbidden_ip(IpAddr::V4(mapped));
+            if let Some(v4) = embedded_ipv4(v6) {
+                return is_forbidden_ip(IpAddr::V4(v4));
             }
             let seg = v6.segments();
             let link_local = (seg[0] & 0xffc0) == 0xfe80;
-            v6.is_unspecified() || v6.is_multicast() || link_local
+            // AWS EC2 IMDSv2 IPv6 endpoint (fd00:ec2::254).
+            let aws_imds_v6 = seg == [0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254];
+            v6.is_unspecified() || v6.is_multicast() || link_local || aws_imds_v6
         }
     }
 }
@@ -75,8 +100,8 @@ pub fn is_public_ip(ip: IpAddr) -> bool {
             !v4.is_private() && !v4.is_loopback() && !shared_cgnat
         }
         IpAddr::V6(v6) => {
-            if let Some(mapped) = v6.to_ipv4_mapped() {
-                return is_public_ip(IpAddr::V4(mapped));
+            if let Some(v4) = embedded_ipv4(v6) {
+                return is_public_ip(IpAddr::V4(v4));
             }
             let seg = v6.segments();
             let ula = (seg[0] & 0xfe00) == 0xfc00;
@@ -176,11 +201,11 @@ fn base_client_builder(
                 return attempt
                     .error("redirect to link-local, metadata, or reserved address blocked");
             }
-            if let Some(origin) = attempt.previous().first() {
-                if origin.scheme() == "https" && target.scheme() == "http" {
+            for prev in attempt.previous() {
+                if prev.scheme() == "https" && target.scheme() == "http" {
                     return attempt.error("HTTPS to HTTP redirect downgrade blocked");
                 }
-                if is_public_url_host(origin) && !is_public_url_host(target) {
+                if is_public_url_host(prev) && !is_public_url_host(target) {
                     return attempt
                         .error("redirect from public host to private or local address blocked");
                 }
@@ -263,7 +288,7 @@ pub struct ContentRange {
 }
 
 pub fn parse_content_range(value: &str) -> Option<ContentRange> {
-    let rest = value.strip_prefix("bytes ")?;
+    let rest = value.trim().strip_prefix("bytes ")?;
     let (range, total) = rest.split_once('/')?;
     let total = match total {
         "*" => None,
@@ -454,6 +479,12 @@ mod tests {
         assert!(is_forbidden_ip("169.254.169.254".parse().unwrap()));
         assert!(is_forbidden_ip("0.0.0.0".parse().unwrap()));
         assert!(is_forbidden_ip("::ffff:169.254.169.254".parse().unwrap()));
+        assert!(is_forbidden_ip("fd00:ec2::254".parse().unwrap()));
+        assert!(is_forbidden_ip("::169.254.169.254".parse().unwrap()));
+        assert!(is_forbidden_ip("64:ff9b::169.254.169.254".parse().unwrap()));
+        assert!(is_forbidden_ip("2002:a9fe:a9fe::".parse().unwrap()));
+        assert!(!is_public_ip("64:ff9b::127.0.0.1".parse().unwrap()));
+        assert!(!is_public_ip("2002:7f00:0001::".parse().unwrap()));
         assert!(!is_forbidden_ip("127.0.0.1".parse().unwrap()));
         assert!(!is_public_ip("127.0.0.1".parse().unwrap()));
         assert!(!is_public_ip("10.0.0.1".parse().unwrap()));

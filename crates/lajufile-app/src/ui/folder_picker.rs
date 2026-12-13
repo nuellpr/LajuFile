@@ -538,7 +538,7 @@ pub fn visible_dirs(path: &Path) -> Result<Vec<PathBuf>, String> {
     let mut dirs: Vec<PathBuf> = std::fs::read_dir(path)
         .map_err(|error| format!("read {path:?}: {error}"))?
         .filter_map(|entry| entry.ok())
-        .filter(|entry| entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false))
+        .filter(|entry| entry.path().is_dir())
         .map(|entry| entry.path())
         .collect();
     dirs.sort_by_key(|dir| {

@@ -24,10 +24,11 @@ impl Drop for DebtGuard<'_> {
             return;
         }
         // Refund the full unused reservation; elapsed time is credited once via `bucket.last`.
-        if self.reserved > 0.0
-            && let Ok(mut bucket) = self.limiter.bucket.lock()
-        {
-            bucket.tokens = (bucket.tokens + self.reserved).min(self.rate);
+        if self.reserved > 0.0 {
+            if let Ok(mut bucket) = self.limiter.bucket.lock() {
+                bucket.tokens = (bucket.tokens + self.reserved).min(self.rate);
+            }
+            self.limiter.notify.notify_waiters();
         }
     }
 }

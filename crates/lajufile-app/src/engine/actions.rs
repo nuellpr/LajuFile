@@ -224,6 +224,13 @@ impl EngineState {
         let started_at = std::time::SystemTime::now();
         let work_dir = video::ytdlp_work_dir(download.save_path.parent());
         let proxy = self.configured_proxy();
+        if let Err(err) = ssrf::validate_ytdlp_url(&download.url, proxy.as_deref()) {
+            let _ = self
+                .store
+                .update_status(download.id, DownloadStatus::Error, Some(&err));
+            self.cache_dirty = true;
+            return false;
+        }
         let mut command = std::process::Command::new(tools::tool_path(&dir, tools::YTDLP));
         command
             .current_dir(work_dir)
@@ -239,7 +246,11 @@ impl EngineState {
                 download.referrer.as_deref(),
                 proxy.as_deref(),
                 effective_video_speed_limit_kbps(
-                    self.settings.global_speed_limit_kbps,
+                    effective_global_speed_limit_kbps(
+                        self.settings.global_speed_limit_kbps,
+                        self.auto_throttle_active,
+                        self.settings.auto_throttle_kbps,
+                    ),
                     download.speed_limit_kbps,
                 ),
             ))
@@ -453,7 +464,9 @@ impl EngineState {
             video::stop_video(&mut active.video);
             if let Some(handle) = active.handle.take() {
                 handle.abort();
-                let _ = self.runtime.block_on(handle);
+                let _ = self.runtime.block_on(async {
+                    tokio::time::timeout(Duration::from_millis(500), handle).await
+                });
             }
             self.video_streams.remove(&id);
             self.speeds.remove(&id);
@@ -657,11 +670,14 @@ impl EngineState {
     }
 
     pub(super) fn remove(&mut self, id: i64, delete_file: bool) {
+        self.prefetched_responses.remove(&id);
         if let Some(mut active) = self.active.remove(&id) {
             video::stop_video(&mut active.video);
             if let Some(handle) = active.handle.take() {
                 handle.abort();
-                let _ = self.runtime.block_on(handle);
+                let _ = self.runtime.block_on(async {
+                    tokio::time::timeout(Duration::from_millis(500), handle).await
+                });
             }
         }
         let details = self

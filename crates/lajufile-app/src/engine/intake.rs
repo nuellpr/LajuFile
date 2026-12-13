@@ -338,6 +338,13 @@ impl EngineState {
         let Some(pending) = self.pending_captures.remove(&key) else {
             return;
         };
+        if pending.reply.is_closed() {
+            // Bridge request already timed out and browser fell back; drop open probe socket
+            // without creating a duplicate download.
+            self.dirty = true;
+            self.check_queue_complete();
+            return;
+        }
         let Ok(url) = Url::parse(&pending.request.url) else {
             let _ = pending
                 .reply

@@ -748,23 +748,15 @@ pub fn language_dialog(
                                                 if is_sel { sp.nav_selected } else { sp.field_bg },
                                             );
                                         }
-                                        let badge_rect = Rect::from_center_size(
+                                        let flag_rect = Rect::from_center_size(
                                             egui::pos2(rect.left() + 20.0, rect.center().y),
                                             Vec2::new(26.0, 18.0),
                                         );
-                                        ui.painter().rect_filled(badge_rect, 4.0, sp.field_bg);
-                                        ui.painter().rect_stroke(
-                                            badge_rect,
-                                            4.0,
-                                            Stroke::new(1.0, sp.border),
-                                            egui::StrokeKind::Inside,
-                                        );
-                                        ui.painter().text(
-                                            badge_rect.center(),
-                                            Align2::CENTER_CENTER,
+                                        paint_country_flag(
+                                            ui.painter(),
+                                            flag_rect,
                                             info.badge,
-                                            FontId::proportional(9.0),
-                                            sp.muted,
+                                            sp.border,
                                         );
                                         let row_label = if crate::i18n::native_name_supported(
                                             info.code,
@@ -842,12 +834,513 @@ pub fn language_dialog(
         });
 
     ctx.data_mut(|d| {
-        d.insert_temp(search_id, query);
         if *open {
+            d.insert_temp(search_id, query);
             d.insert_temp(sel_id, selected);
         } else {
+            d.remove::<String>(search_id);
             d.remove::<String>(sel_id);
         }
     });
     action
+}
+
+/// Renders a crisp vector country flag inside `rect` for every badge in `i18n::CATALOG`.
+fn paint_country_flag(painter: &egui::Painter, rect: Rect, code: &str, border: Color32) {
+    let c = |r, g, b| Color32::from_rgb(r, g, b);
+    let red = c(0xDC, 0x26, 0x26);
+    let crimson = c(0xB9, 0x1C, 0x1C);
+    let white = Color32::WHITE;
+    let black = c(0x11, 0x18, 0x27);
+    let blue = c(0x1D, 0x4E, 0xD8);
+    let navy = c(0x1E, 0x3A, 0x8A);
+    let sky = c(0x38, 0xBD, 0xF8);
+    let green = c(0x15, 0x80, 0x3D);
+    let emerald = c(0x05, 0x96, 0x69);
+    let yellow = c(0xFA, 0xCC, 0x15);
+    let orange = c(0xF9, 0x73, 0x16);
+
+    let sub = |x0: f32, y0: f32, x1: f32, y1: f32| {
+        Rect::from_min_max(
+            egui::pos2(
+                rect.left() + x0 * rect.width(),
+                rect.top() + y0 * rect.height(),
+            ),
+            egui::pos2(
+                rect.left() + x1 * rect.width(),
+                rect.top() + y1 * rect.height(),
+            ),
+        )
+    };
+    let h2 = |t: Color32, b: Color32| {
+        painter.rect_filled(sub(0.0, 0.0, 1.0, 0.5), 0.0, t);
+        painter.rect_filled(sub(0.0, 0.5, 1.0, 1.0), 0.0, b);
+    };
+    let h3 = |c1: Color32, c2: Color32, c3: Color32| {
+        painter.rect_filled(sub(0.0, 0.0, 1.0, 0.34), 0.0, c1);
+        painter.rect_filled(sub(0.0, 0.33, 1.0, 0.67), 0.0, c2);
+        painter.rect_filled(sub(0.0, 0.66, 1.0, 1.0), 0.0, c3);
+    };
+    let v3 = |c1: Color32, c2: Color32, c3: Color32| {
+        painter.rect_filled(sub(0.0, 0.0, 0.34, 1.0), 0.0, c1);
+        painter.rect_filled(sub(0.33, 0.0, 0.67, 1.0), 0.0, c2);
+        painter.rect_filled(sub(0.66, 0.0, 1.0, 1.0), 0.0, c3);
+    };
+    let nordic = |bg: Color32, outer: Color32, inner: Option<Color32>| {
+        painter.rect_filled(rect, 3.0, bg);
+        painter.rect_filled(sub(0.28, 0.0, 0.44, 1.0), 0.0, outer);
+        painter.rect_filled(sub(0.0, 0.40, 1.0, 0.60), 0.0, outer);
+        if let Some(in_col) = inner {
+            painter.rect_filled(sub(0.32, 0.0, 0.40, 1.0), 0.0, in_col);
+            painter.rect_filled(sub(0.0, 0.45, 1.0, 0.55), 0.0, in_col);
+        }
+    };
+
+    // Base fill
+    painter.rect_filled(rect, 3.0, navy);
+
+    match code {
+        // Horizontal bicolors
+        "ID" => h2(red, white),
+        "PL" => h2(white, red),
+        "UA" => h2(blue, yellow),
+
+        // Horizontal tricolors & banded
+        "DE" => h3(black, red, yellow),
+        "RU" => h3(white, blue, red),
+        "NL" => h3(crimson, white, navy),
+        "LU" => h3(red, white, sky),
+        "HU" => h3(crimson, white, green),
+        "BG" => h3(white, emerald, red),
+        "EE" => h3(blue, black, white),
+        "LT" => h3(yellow, green, red),
+        "AM" => h3(red, blue, orange),
+        "AZ" => {
+            h3(sky, red, green);
+            painter.circle_filled(rect.center(), 2.3, white);
+        }
+        "HR" => {
+            h3(red, white, blue);
+            painter.rect_filled(sub(0.42, 0.35, 0.58, 0.65), 0.5, red);
+        }
+        "RS" => {
+            h3(crimson, blue, white);
+            painter.rect_filled(sub(0.26, 0.30, 0.42, 0.68), 0.5, yellow);
+        }
+        "SK" => {
+            h3(white, blue, red);
+            painter.rect_filled(sub(0.22, 0.28, 0.38, 0.68), 1.0, red);
+        }
+        "SI" => {
+            h3(white, blue, red);
+            painter.rect_filled(sub(0.16, 0.16, 0.30, 0.44), 1.0, blue);
+        }
+        "IN" => {
+            h3(orange, white, green);
+            painter.circle_stroke(rect.center(), 2.2, Stroke::new(1.0, navy));
+        }
+        "IR" => {
+            h3(green, white, red);
+            painter.circle_filled(rect.center(), 1.8, red);
+        }
+        "ET" => {
+            h3(green, yellow, red);
+            painter.circle_filled(rect.center(), 3.2, blue);
+            painter.circle_filled(rect.center(), 1.3, yellow);
+        }
+        "KE" => {
+            h3(black, crimson, green);
+            painter.rect_filled(sub(0.0, 0.31, 1.0, 0.36), 0.0, white);
+            painter.rect_filled(sub(0.0, 0.64, 1.0, 0.69), 0.0, white);
+            painter.circle_filled(rect.center(), 2.8, crimson);
+        }
+        "UZ" => {
+            h3(sky, white, green);
+            painter.rect_filled(sub(0.0, 0.32, 1.0, 0.36), 0.0, red);
+            painter.rect_filled(sub(0.0, 0.64, 1.0, 0.68), 0.0, red);
+        }
+        "ES" => {
+            painter.rect_filled(sub(0.0, 0.0, 1.0, 0.25), 0.0, red);
+            painter.rect_filled(sub(0.0, 0.25, 1.0, 0.75), 0.0, yellow);
+            painter.rect_filled(sub(0.0, 0.75, 1.0, 1.0), 0.0, red);
+            painter.rect_filled(sub(0.24, 0.36, 0.36, 0.64), 0.5, crimson);
+        }
+        "LV" => {
+            painter.rect_filled(rect, 3.0, crimson);
+            painter.rect_filled(sub(0.0, 0.40, 1.0, 0.60), 0.0, white);
+        }
+        "TH" => {
+            painter.rect_filled(sub(0.0, 0.0, 1.0, 0.17), 0.0, red);
+            painter.rect_filled(sub(0.0, 0.17, 1.0, 0.34), 0.0, white);
+            painter.rect_filled(sub(0.0, 0.34, 1.0, 0.66), 0.0, navy);
+            painter.rect_filled(sub(0.0, 0.66, 1.0, 0.83), 0.0, white);
+            painter.rect_filled(sub(0.0, 0.83, 1.0, 1.0), 0.0, red);
+        }
+        "LA" => {
+            painter.rect_filled(sub(0.0, 0.0, 1.0, 0.25), 0.0, crimson);
+            painter.rect_filled(sub(0.0, 0.25, 1.0, 0.75), 0.0, navy);
+            painter.rect_filled(sub(0.0, 0.75, 1.0, 1.0), 0.0, crimson);
+            painter.circle_filled(rect.center(), 3.2, white);
+        }
+        "KH" => {
+            painter.rect_filled(sub(0.0, 0.0, 1.0, 0.25), 0.0, navy);
+            painter.rect_filled(sub(0.0, 0.25, 1.0, 0.75), 0.0, crimson);
+            painter.rect_filled(sub(0.0, 0.75, 1.0, 1.0), 0.0, navy);
+            painter.rect_filled(sub(0.36, 0.38, 0.64, 0.64), 0.5, white);
+        }
+        "BY" => {
+            painter.rect_filled(sub(0.0, 0.0, 1.0, 0.67), 0.0, crimson);
+            painter.rect_filled(sub(0.0, 0.67, 1.0, 1.0), 0.0, green);
+            painter.rect_filled(sub(0.0, 0.0, 0.16, 1.0), 0.0, white);
+        }
+
+        // Vertical tricolors & bicolors
+        "FR" => v3(navy, white, red),
+        "IT" => v3(green, white, red),
+        "IE" => v3(emerald, white, orange),
+        "RO" => v3(navy, yellow, red),
+        "MX" => {
+            v3(green, white, red);
+            painter.circle_filled(rect.center(), 2.0, c(0x92, 0x40, 0x0E));
+        }
+        "CA" => {
+            painter.rect_filled(sub(0.0, 0.0, 0.25, 1.0), 0.0, red);
+            painter.rect_filled(sub(0.25, 0.0, 0.75, 1.0), 0.0, white);
+            painter.rect_filled(sub(0.75, 0.0, 1.0, 1.0), 0.0, red);
+            painter.circle_filled(rect.center(), 2.8, red);
+        }
+        "MN" => {
+            v3(crimson, blue, crimson);
+            painter.rect_filled(sub(0.11, 0.28, 0.21, 0.72), 0.5, yellow);
+        }
+        "PT" => {
+            painter.rect_filled(sub(0.0, 0.0, 0.40, 1.0), 0.0, green);
+            painter.rect_filled(sub(0.40, 0.0, 1.0, 1.0), 0.0, red);
+            painter.circle_filled(
+                egui::pos2(rect.left() + 0.40 * rect.width(), rect.center().y),
+                3.0,
+                yellow,
+            );
+        }
+        "PK" => {
+            painter.rect_filled(sub(0.0, 0.0, 0.26, 1.0), 0.0, white);
+            painter.rect_filled(sub(0.26, 0.0, 1.0, 1.0), 0.0, green);
+            painter.circle_filled(
+                egui::pos2(rect.left() + 0.62 * rect.width(), rect.center().y),
+                3.2,
+                white,
+            );
+            painter.circle_filled(
+                egui::pos2(rect.left() + 0.66 * rect.width(), rect.center().y - 0.6),
+                2.5,
+                green,
+            );
+        }
+        "MT" => {
+            painter.rect_filled(sub(0.0, 0.0, 0.50, 1.0), 0.0, white);
+            painter.rect_filled(sub(0.50, 0.0, 1.0, 1.0), 0.0, red);
+            painter.rect_filled(sub(0.08, 0.12, 0.22, 0.34), 0.5, c(0x94, 0xA3, 0xB8));
+        }
+
+        // Nordic crosses
+        "SE" => nordic(blue, yellow, None),
+        "DK" => nordic(crimson, white, None),
+        "FI" => nordic(white, navy, None),
+        "NO" => nordic(crimson, white, Some(navy)),
+        "IS" => nordic(navy, white, Some(red)),
+
+        // Discs, stars & crescents
+        "JP" => {
+            painter.rect_filled(rect, 3.0, white);
+            painter.circle_filled(rect.center(), 4.2, crimson);
+        }
+        "BD" => {
+            painter.rect_filled(rect, 3.0, emerald);
+            painter.circle_filled(egui::pos2(rect.center().x - 1.2, rect.center().y), 4.0, red);
+        }
+        "KR" => {
+            painter.rect_filled(rect, 3.0, white);
+            painter.circle_filled(egui::pos2(rect.center().x, rect.center().y - 0.8), 3.6, red);
+            painter.circle_filled(
+                egui::pos2(rect.center().x, rect.center().y + 1.2),
+                3.2,
+                blue,
+            );
+        }
+        "VN" => {
+            painter.rect_filled(rect, 3.0, red);
+            painter.circle_filled(rect.center(), 3.6, yellow);
+        }
+        "CN" => {
+            painter.rect_filled(rect, 3.0, red);
+            painter.circle_filled(egui::pos2(rect.left() + 6.5, rect.top() + 6.0), 2.6, yellow);
+            painter.circle_filled(
+                egui::pos2(rect.left() + 11.5, rect.top() + 4.5),
+                0.9,
+                yellow,
+            );
+            painter.circle_filled(
+                egui::pos2(rect.left() + 11.5, rect.top() + 8.5),
+                0.9,
+                yellow,
+            );
+        }
+        "TR" => {
+            painter.rect_filled(rect, 3.0, red);
+            painter.circle_filled(egui::pos2(rect.left() + 10.5, rect.center().y), 4.0, white);
+            painter.circle_filled(egui::pos2(rect.left() + 12.0, rect.center().y), 3.1, red);
+            painter.circle_filled(egui::pos2(rect.left() + 16.5, rect.center().y), 1.4, white);
+        }
+        "SA" => {
+            painter.rect_filled(rect, 3.0, green);
+            painter.rect_filled(sub(0.22, 0.36, 0.78, 0.54), 1.0, white);
+            painter.rect_filled(sub(0.28, 0.64, 0.72, 0.72), 0.5, white);
+        }
+        "AL" => {
+            painter.rect_filled(rect, 3.0, red);
+            painter.circle_filled(rect.center(), 3.8, black);
+        }
+        "KZ" => {
+            painter.rect_filled(rect, 3.0, sky);
+            painter.circle_filled(rect.center(), 3.4, yellow);
+            painter.rect_filled(sub(0.06, 0.12, 0.14, 0.88), 0.5, yellow);
+        }
+        "KG" => {
+            painter.rect_filled(rect, 3.0, red);
+            painter.circle_filled(rect.center(), 3.8, yellow);
+            painter.circle_stroke(rect.center(), 2.2, Stroke::new(1.0, red));
+        }
+        "MK" => {
+            painter.rect_filled(rect, 3.0, red);
+            painter.line_segment(
+                [rect.left_top(), rect.right_bottom()],
+                Stroke::new(1.8, yellow),
+            );
+            painter.line_segment(
+                [rect.right_top(), rect.left_bottom()],
+                Stroke::new(1.8, yellow),
+            );
+            painter.circle_filled(rect.center(), 3.4, yellow);
+        }
+
+        // Cantons, crosses & geometric flags
+        "US" => {
+            for i in 0..7 {
+                let y0 = i as f32 / 7.0;
+                let y1 = (i + 1) as f32 / 7.0;
+                painter.rect_filled(
+                    sub(0.0, y0, 1.0, y1),
+                    0.0,
+                    if i % 2 == 0 { red } else { white },
+                );
+            }
+            painter.rect_filled(sub(0.0, 0.0, 0.46, 0.57), 0.0, navy);
+            painter.circle_filled(egui::pos2(rect.left() + 4.0, rect.top() + 3.5), 0.9, white);
+            painter.circle_filled(egui::pos2(rect.left() + 8.0, rect.top() + 3.5), 0.9, white);
+            painter.circle_filled(egui::pos2(rect.left() + 6.0, rect.top() + 6.5), 0.9, white);
+        }
+        "MY" => {
+            for i in 0..7 {
+                let y0 = i as f32 / 7.0;
+                let y1 = (i + 1) as f32 / 7.0;
+                painter.rect_filled(
+                    sub(0.0, y0, 1.0, y1),
+                    0.0,
+                    if i % 2 == 0 { red } else { white },
+                );
+            }
+            painter.rect_filled(sub(0.0, 0.0, 0.50, 0.57), 0.0, navy);
+            painter.circle_filled(egui::pos2(rect.left() + 6.5, rect.top() + 5.0), 2.8, yellow);
+            painter.circle_filled(egui::pos2(rect.left() + 7.6, rect.top() + 5.0), 2.1, navy);
+        }
+        "GR" => {
+            for i in 0..5 {
+                let y0 = i as f32 / 5.0;
+                let y1 = (i + 1) as f32 / 5.0;
+                painter.rect_filled(
+                    sub(0.0, y0, 1.0, y1),
+                    0.0,
+                    if i % 2 == 0 { blue } else { white },
+                );
+            }
+            painter.rect_filled(sub(0.0, 0.0, 0.42, 0.56), 0.0, blue);
+            painter.rect_filled(sub(0.17, 0.0, 0.25, 0.56), 0.0, white);
+            painter.rect_filled(sub(0.0, 0.22, 0.42, 0.34), 0.0, white);
+        }
+        "TW" => {
+            painter.rect_filled(rect, 3.0, red);
+            painter.rect_filled(sub(0.0, 0.0, 0.50, 0.52), 0.0, navy);
+            painter.circle_filled(egui::pos2(rect.left() + 6.5, rect.top() + 4.8), 2.6, white);
+        }
+        "GB" => {
+            painter.rect_filled(rect, 3.0, navy);
+            painter.line_segment(
+                [rect.left_top(), rect.right_bottom()],
+                Stroke::new(2.6, white),
+            );
+            painter.line_segment(
+                [rect.right_top(), rect.left_bottom()],
+                Stroke::new(2.6, white),
+            );
+            painter.line_segment(
+                [rect.left_top(), rect.right_bottom()],
+                Stroke::new(1.2, red),
+            );
+            painter.line_segment(
+                [rect.right_top(), rect.left_bottom()],
+                Stroke::new(1.2, red),
+            );
+            painter.rect_filled(sub(0.40, 0.0, 0.60, 1.0), 0.0, white);
+            painter.rect_filled(sub(0.0, 0.36, 1.0, 0.64), 0.0, white);
+            painter.rect_filled(sub(0.44, 0.0, 0.56, 1.0), 0.0, red);
+            painter.rect_filled(sub(0.0, 0.42, 1.0, 0.58), 0.0, red);
+        }
+        "NZ" => {
+            painter.rect_filled(rect, 3.0, navy);
+            painter.rect_filled(sub(0.0, 0.0, 0.48, 0.50), 0.0, blue);
+            painter.rect_filled(sub(0.20, 0.0, 0.28, 0.50), 0.0, red);
+            painter.rect_filled(sub(0.0, 0.20, 0.48, 0.30), 0.0, red);
+            painter.circle_filled(egui::pos2(rect.right() - 6.0, rect.top() + 5.0), 1.3, red);
+            painter.circle_filled(egui::pos2(rect.right() - 4.0, rect.center().y), 1.3, red);
+            painter.circle_filled(
+                egui::pos2(rect.right() - 6.0, rect.bottom() - 4.5),
+                1.3,
+                red,
+            );
+        }
+        "GE" => {
+            painter.rect_filled(rect, 3.0, white);
+            painter.rect_filled(sub(0.43, 0.0, 0.57, 1.0), 0.0, red);
+            painter.rect_filled(sub(0.0, 0.40, 1.0, 0.60), 0.0, red);
+            for (fx, fy) in [(0.22, 0.22), (0.78, 0.22), (0.22, 0.78), (0.78, 0.78)] {
+                painter.circle_filled(
+                    egui::pos2(
+                        rect.left() + fx * rect.width(),
+                        rect.top() + fy * rect.height(),
+                    ),
+                    1.3,
+                    red,
+                );
+            }
+        }
+        "IL" => {
+            painter.rect_filled(rect, 3.0, white);
+            painter.rect_filled(sub(0.0, 0.14, 1.0, 0.26), 0.0, blue);
+            painter.rect_filled(sub(0.0, 0.74, 1.0, 0.86), 0.0, blue);
+            painter.circle_stroke(rect.center(), 2.8, Stroke::new(1.1, blue));
+        }
+        "BR" => {
+            painter.rect_filled(rect, 3.0, green);
+            painter.add(egui::Shape::convex_polygon(
+                vec![
+                    egui::pos2(rect.center().x, rect.top() + 2.5),
+                    egui::pos2(rect.right() - 3.5, rect.center().y),
+                    egui::pos2(rect.center().x, rect.bottom() - 2.5),
+                    egui::pos2(rect.left() + 3.5, rect.center().y),
+                ],
+                yellow,
+                Stroke::NONE,
+            ));
+            painter.circle_filled(rect.center(), 3.2, navy);
+        }
+        "CZ" => {
+            h2(white, red);
+            painter.add(egui::Shape::convex_polygon(
+                vec![
+                    rect.left_top(),
+                    egui::pos2(rect.center().x, rect.center().y),
+                    rect.left_bottom(),
+                ],
+                navy,
+                Stroke::NONE,
+            ));
+        }
+        "PH" => {
+            h2(blue, red);
+            painter.add(egui::Shape::convex_polygon(
+                vec![
+                    rect.left_top(),
+                    egui::pos2(rect.center().x - 1.0, rect.center().y),
+                    rect.left_bottom(),
+                ],
+                white,
+                Stroke::NONE,
+            ));
+            painter.circle_filled(egui::pos2(rect.left() + 4.8, rect.center().y), 2.0, yellow);
+        }
+        "ZA" => {
+            h2(red, navy);
+            painter.rect_filled(sub(0.0, 0.36, 1.0, 0.64), 0.0, green);
+            painter.add(egui::Shape::convex_polygon(
+                vec![
+                    rect.left_top(),
+                    egui::pos2(rect.left() + 10.0, rect.center().y),
+                    rect.left_bottom(),
+                ],
+                black,
+                Stroke::NONE,
+            ));
+        }
+        "BA" => {
+            painter.rect_filled(rect, 3.0, navy);
+            painter.add(egui::Shape::convex_polygon(
+                vec![
+                    egui::pos2(rect.left() + 7.0, rect.top()),
+                    egui::pos2(rect.right() - 5.0, rect.top()),
+                    egui::pos2(rect.right() - 5.0, rect.bottom()),
+                ],
+                yellow,
+                Stroke::NONE,
+            ));
+        }
+        "NP" => {
+            painter.rect_filled(rect, 3.0, white);
+            painter.add(egui::Shape::convex_polygon(
+                vec![
+                    rect.left_top(),
+                    egui::pos2(rect.right() - 5.0, rect.center().y),
+                    egui::pos2(rect.left(), rect.center().y),
+                ],
+                crimson,
+                Stroke::new(1.0, navy),
+            ));
+            painter.add(egui::Shape::convex_polygon(
+                vec![
+                    egui::pos2(rect.left(), rect.center().y - 1.0),
+                    egui::pos2(rect.right() - 3.0, rect.bottom()),
+                    rect.left_bottom(),
+                ],
+                crimson,
+                Stroke::new(1.0, navy),
+            ));
+        }
+        "LK" => {
+            painter.rect_filled(rect, 3.0, yellow);
+            painter.rect_filled(sub(0.06, 0.12, 0.22, 0.88), 0.0, green);
+            painter.rect_filled(sub(0.22, 0.12, 0.36, 0.88), 0.0, orange);
+            painter.rect_filled(sub(0.42, 0.12, 0.94, 0.88), 0.0, crimson);
+            painter.circle_filled(
+                egui::pos2(rect.left() + 0.68 * rect.width(), rect.center().y),
+                2.5,
+                yellow,
+            );
+        }
+        _ => {
+            painter.text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                code,
+                FontId::proportional(9.0),
+                white,
+            );
+        }
+    }
+
+    // Crisp outer frame around every flag
+    painter.rect_stroke(
+        rect,
+        3.0,
+        Stroke::new(1.0, border.gamma_multiply(0.85)),
+        egui::StrokeKind::Inside,
+    );
 }

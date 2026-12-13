@@ -16,6 +16,7 @@ function loadBackgroundHarness({
   rules = { excluded_domains: "", captured_extensions: "" },
   hasDeterminingFilename = true,
   searchItems = [],
+  cookies = [],
 } = {}) {
   const listeners = [];
   const onCreatedListeners = [];
@@ -88,7 +89,7 @@ function loadBackgroundHarness({
           set: async (patch) => Object.assign(storageData, patch),
         },
       },
-      cookies: { getAll: async () => [] },
+      cookies: { getAll: async () => cookies },
       notifications: { create: () => {} },
       downloads,
       contextMenus: {
@@ -689,4 +690,31 @@ test("sniff-page-assets collects images with dimensions, classifies docs/archive
       ["archive", 0],
     ],
   );
+});
+
+test("intercept-link omits cookies on cross-site links and attaches them on same-site links", async () => {
+  const { onMessage, fetchCalls } = loadBackgroundHarness({
+    cookies: [{ name: "sid", value: "secret123" }],
+  });
+
+  // Cross-site link: cookies must be omitted.
+  await dispatch(
+    onMessage,
+    { type: "intercept-link", url: "https://bank.example/report.pdf", filename: "report.pdf" },
+    { id: EXT_ID, tab: { id: 30, url: "https://evil.example/page" }, url: "https://evil.example/page", frameId: 0 },
+  );
+  const crossCall = fetchCalls.find((c) => c.url.endsWith("/downloads"));
+  assert.ok(crossCall);
+  assert.equal(JSON.parse(crossCall.init.body).cookie, undefined);
+
+  // Same-site link: cookies should be attached.
+  fetchCalls.length = 0;
+  await dispatch(
+    onMessage,
+    { type: "intercept-link", url: "https://cdn.bank.example/report.pdf", filename: "report.pdf" },
+    { id: EXT_ID, tab: { id: 31, url: "https://www.bank.example/home" }, url: "https://www.bank.example/home", frameId: 0 },
+  );
+  const sameCall = fetchCalls.find((c) => c.url.endsWith("/downloads"));
+  assert.ok(sameCall);
+  assert.equal(JSON.parse(sameCall.init.body).cookie, "sid=secret123");
 });

@@ -21,7 +21,6 @@ ed25519-dalek.workspace = true
 eframe.workspace = true
 hex.workspace = true
 egui.workspace = true
-egui_extras.workspace = true
 tray-icon.workspace = true
 reqwest.workspace = true
 percent-encoding.workspace = true

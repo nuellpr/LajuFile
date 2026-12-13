@@ -373,16 +373,24 @@ fn draw_settings_tab(
                             Stroke::new(1.0, sp.border),
                             egui::StrokeKind::Inside,
                         );
+                        let luma = color.r() as u32 * 299
+                            + color.g() as u32 * 587
+                            + color.b() as u32 * 114;
+                        let swatch_fg = if color == sp.accent || color == sp.green {
+                            if luma > 150_000 {
+                                Color32::from_rgb(0x0B, 0x16, 0x1B)
+                            } else {
+                                Color32::WHITE
+                            }
+                        } else {
+                            sp.muted
+                        };
                         ui.painter().text(
                             swatch.center(),
                             Align2::CENTER_CENTER,
                             name,
                             FontId::proportional(9.5),
-                            if color == sp.accent {
-                                Color32::WHITE
-                            } else {
-                                sp.muted
-                            },
+                            swatch_fg,
                         );
                         ui.add_space(8.0);
                     }
@@ -940,11 +948,10 @@ fn draw_browser_capture_card(
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             let field_w = (ui.available_width() - 310.0).max(120.0);
-            let display = if settings.bridge_token.len() >= 8 {
-                format!(
-                    "lf_••••••••••••••••••••{}",
-                    &settings.bridge_token[settings.bridge_token.len() - 4..]
-                )
+            let chars: Vec<char> = settings.bridge_token.chars().collect();
+            let display = if chars.len() >= 8 {
+                let tail: String = chars[chars.len() - 4..].iter().collect();
+                format!("lf_••••••••••••••••••••{tail}")
             } else {
                 mask_token(&settings.bridge_token)
             };
@@ -1358,22 +1365,44 @@ fn settings_nav_item(
             sp.accent,
         );
     }
-    let icon_rect = Rect::from_center_size(
-        egui::pos2(rect.left() + 14.0, rect.center().y),
-        Vec2::splat(11.0),
+    let tile_rect = Rect::from_center_size(
+        egui::pos2(rect.left() + 18.0, rect.center().y),
+        Vec2::splat(22.0),
     );
-    let fg = if selected { sp.accent } else { sp.muted };
-    paint_settings_nav_icon(ui.painter(), icon_rect, tab, fg);
+    let tile_bg = match tab {
+        SettingsTab::General => Color32::from_rgb(0x0E, 0xA5, 0xE9),
+        SettingsTab::Downloads => Color32::from_rgb(0x0D, 0x94, 0x88),
+        SettingsTab::BrowserCapture => Color32::from_rgb(0x10, 0xB9, 0x81),
+        SettingsTab::Appearance => Color32::from_rgb(0x8B, 0x5C, 0xF6),
+        SettingsTab::About => Color32::from_rgb(0x63, 0x66, 0xF1),
+    };
+    ui.painter().rect_filled(
+        tile_rect,
+        6.5,
+        if selected {
+            tile_bg
+        } else {
+            tile_bg.gamma_multiply(0.82)
+        },
+    );
+    ui.painter().rect_stroke(
+        tile_rect,
+        6.5,
+        Stroke::new(1.0, Color32::from_white_alpha(36)),
+        egui::StrokeKind::Inside,
+    );
+    paint_settings_nav_icon(ui.painter(), tile_rect.shrink(4.5), tab, Color32::WHITE);
+    let text_fg = if selected { sp.text } else { sp.muted };
     ui.painter().text(
-        egui::pos2(rect.left() + 26.0, rect.center().y),
+        egui::pos2(rect.left() + 36.0, rect.center().y),
         Align2::LEFT_CENTER,
         label,
-        FontId::proportional(11.5),
-        fg,
+        FontId::proportional(12.0),
+        text_fg,
     );
     if let Some(dot) = status_dot {
         ui.painter()
-            .circle_filled(egui::pos2(rect.right() - 10.0, rect.center().y), 3.0, dot);
+            .circle_filled(egui::pos2(rect.right() - 10.0, rect.center().y), 3.5, dot);
     }
     response.clicked()
 }
@@ -1388,34 +1417,36 @@ fn paint_settings_nav_icon(painter: &egui::Painter, rect: Rect, tab: SettingsTab
     };
     match tab {
         SettingsTab::General => {
-            painter.circle_stroke(c, 2.3, Stroke::new(1.2, color));
-            for step in 0..6 {
-                let angle = step as f32 * (std::f32::consts::TAU / 6.0);
-                let dir = Vec2::new(angle.cos(), angle.sin());
-                painter.line_segment([c + dir * 2.7, c + dir * 4.5], Stroke::new(1.2, color));
-            }
+            // Crisp two-row sliders icon
+            painter.line_segment([pt(1.2, 3.6), pt(10.8, 3.6)], Stroke::new(1.4, color));
+            painter.circle_filled(pt(4.2, 3.6), 1.9, color);
+            painter.line_segment([pt(1.2, 8.4), pt(10.8, 8.4)], Stroke::new(1.4, color));
+            painter.circle_filled(pt(7.8, 8.4), 1.9, color);
         }
         SettingsTab::Downloads => {
-            painter.line_segment([pt(6.0, 1.5), pt(6.0, 8.0)], Stroke::new(1.3, color));
+            painter.line_segment([pt(6.0, 1.4), pt(6.0, 7.8)], Stroke::new(1.6, color));
             painter.line(
-                vec![pt(3.5, 5.5), pt(6.0, 8.0), pt(8.5, 5.5)],
-                Stroke::new(1.3, color),
+                vec![pt(3.2, 5.2), pt(6.0, 8.1), pt(8.8, 5.2)],
+                Stroke::new(1.6, color),
             );
-            painter.line_segment([pt(2.0, 10.2), pt(10.0, 10.2)], Stroke::new(1.3, color));
+            painter.line(
+                vec![pt(1.8, 8.6), pt(1.8, 10.4), pt(10.2, 10.4), pt(10.2, 8.6)],
+                Stroke::new(1.4, color),
+            );
         }
         SettingsTab::BrowserCapture => {
-            painter.circle_stroke(c, 4.5, Stroke::new(1.2, color));
-            painter.line_segment([pt(1.6, 6.0), pt(10.4, 6.0)], Stroke::new(1.0, color));
-            painter.line_segment([pt(6.0, 1.6), pt(6.0, 10.4)], Stroke::new(1.0, color));
+            painter.circle_stroke(c, 4.8, Stroke::new(1.4, color));
+            painter.line_segment([pt(1.4, 6.0), pt(10.6, 6.0)], Stroke::new(1.1, color));
+            painter.line_segment([pt(6.0, 1.4), pt(6.0, 10.6)], Stroke::new(1.1, color));
+            painter.circle_stroke(c, 2.3, Stroke::new(1.0, color));
         }
         SettingsTab::Appearance => {
-            painter.circle_stroke(c, 4.3, Stroke::new(1.2, color));
-            painter.circle_filled(egui::pos2(c.x - 1.3, c.y), 1.6, color);
+            painter.circle_stroke(c, 4.6, Stroke::new(1.4, color));
+            painter.circle_filled(egui::pos2(c.x - 1.4, c.y), 2.1, color);
         }
         SettingsTab::About => {
-            painter.circle_stroke(c, 4.5, Stroke::new(1.2, color));
-            painter.circle_filled(pt(6.0, 3.8), 0.8, color);
-            painter.line_segment([pt(6.0, 5.5), pt(6.0, 9.0)], Stroke::new(1.3, color));
+            painter.circle_filled(pt(6.0, 2.8), 1.1, color);
+            painter.line_segment([pt(6.0, 5.2), pt(6.0, 9.8)], Stroke::new(1.8, color));
         }
     }
 }

@@ -106,12 +106,11 @@ fn parse_probe_response(
     let content_type = header_string(headers, CONTENT_TYPE);
     let content_disposition = header_string(headers, CONTENT_DISPOSITION);
 
-    if let Err(encoding) = ensure_identity_encoding(headers) {
-        return Err(ProbeError::UnsupportedEncoding(encoding));
-    }
-
     match status.as_u16() {
         206 => {
+            if let Err(encoding) = ensure_identity_encoding(headers) {
+                return Err(ProbeError::UnsupportedEncoding(encoding));
+            }
             let raw = header_string(headers, CONTENT_RANGE)
                 .ok_or_else(|| ProbeError::ContentRange("missing Content-Range".into()))?;
             if raw.trim().starts_with("bytes */") {
@@ -137,6 +136,9 @@ fn parse_probe_response(
             })
         }
         200 => {
+            if let Err(encoding) = ensure_identity_encoding(headers) {
+                return Err(ProbeError::UnsupportedEncoding(encoding));
+            }
             let result = ProbeResult {
                 final_url,
                 size: header_string(headers, CONTENT_LENGTH)

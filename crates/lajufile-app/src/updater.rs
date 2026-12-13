@@ -265,7 +265,7 @@ fn authenticode_thumbprint(path: &Path) -> Result<Option<String>, String> {
             "-ExecutionPolicy",
             "Bypass",
             "-Command",
-            "try { $s = Get-AuthenticodeSignature -LiteralPath $env:LAJU_SIG_PATH -ErrorAction Stop; if ($s -and $s.Status -eq 'Valid' -and $s.SignerCertificate) { Write-Output $s.SignerCertificate.Thumbprint } } catch { }",
+            "$ErrorActionPreference = 'Stop'; $s = Get-AuthenticodeSignature -LiteralPath $env:LAJU_SIG_PATH; if ($s -and $s.Status -eq 'Valid' -and $s.SignerCertificate) { Write-Output $s.SignerCertificate.Thumbprint }",
         ])
         .stdin(std::process::Stdio::null());
     let out = cmd
@@ -285,18 +285,17 @@ fn authenticode_thumbprint(path: &Path) -> Result<Option<String>, String> {
 fn verify_authenticode_if_current_signed(downloaded_path: &Path) -> Result<(), String> {
     #[cfg(windows)]
     {
-        if let Ok(current_exe) = std::env::current_exe() {
-            if let Some(expected_thumbprint) = authenticode_thumbprint(&current_exe)? {
-                let actual = authenticode_thumbprint(downloaded_path)?;
-                if !actual
-                    .as_deref()
-                    .is_some_and(|tp| tp.eq_ignore_ascii_case(&expected_thumbprint))
-                {
-                    return Err(
-                        "Downloaded installer failed Authenticode signature verification"
-                            .to_string(),
-                    );
-                }
+        let current_exe = std::env::current_exe()
+            .map_err(|e| format!("Unable to locate current executable for signature check: {e}"))?;
+        if let Some(expected_thumbprint) = authenticode_thumbprint(&current_exe)? {
+            let actual = authenticode_thumbprint(downloaded_path)?;
+            if !actual
+                .as_deref()
+                .is_some_and(|tp| tp.eq_ignore_ascii_case(&expected_thumbprint))
+            {
+                return Err(
+                    "Downloaded installer failed Authenticode signature verification".to_string(),
+                );
             }
         }
     }

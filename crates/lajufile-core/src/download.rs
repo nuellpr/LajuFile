@@ -406,6 +406,11 @@ where
         }
         expected = Some(length);
     }
+    if spec.expected_size.is_none()
+        && let Some(known) = expected
+    {
+        ensure_disk_space(&spec.temp_path, known)?;
+    }
 
     const WRITE_BUF_CAP: usize = 128 * 1024;
     let mut downloaded = 0_u64;
@@ -547,35 +552,49 @@ fn finalize_temp_no_copy(staging: &Path, final_path: &Path) -> Result<(), Downlo
 }
 
 #[cfg(windows)]
+fn move_file_win(src_path: &Path, dst_path: &Path) -> Result<(), std::io::Error> {
+    use std::os::windows::ffi::OsStrExt;
+    let src: Vec<u16> = src_path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let dst: Vec<u16> = dst_path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let ok = unsafe {
+        windows_sys::Win32::Storage::FileSystem::MoveFileExW(src.as_ptr(), dst.as_ptr(), 0)
+    };
+    if ok != 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+#[cfg(windows)]
 fn finalize_temp_no_copy(staging: &Path, final_path: &Path) -> Result<(), DownloadError> {
-    finalize_temp(staging, final_path)
+    match move_file_win(staging, final_path) {
+        Ok(()) => Ok(()),
+        Err(err) if matches!(err.raw_os_error(), Some(80 | 183)) => {
+            Err(DownloadError::DestinationExists(final_path.to_path_buf()))
+        }
+        Err(err) => Err(err.into()),
+    }
 }
 
 pub(crate) fn finalize_temp(temp: &Path, final_path: &Path) -> Result<(), DownloadError> {
     #[cfg(windows)]
     {
-        use std::os::windows::ffi::OsStrExt;
-        let src: Vec<u16> = temp
-            .as_os_str()
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect();
-        let dst: Vec<u16> = final_path
-            .as_os_str()
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect();
-        let ok = unsafe {
-            windows_sys::Win32::Storage::FileSystem::MoveFileExW(src.as_ptr(), dst.as_ptr(), 0)
-        };
-        if ok != 0 {
-            return Ok(());
-        }
-        let err = std::io::Error::last_os_error();
-        match err.raw_os_error() {
-            Some(80 | 183) => Err(DownloadError::DestinationExists(final_path.to_path_buf())),
-            Some(17) => finalize_copy_new(temp, final_path),
-            _ => Err(err.into()),
+        match move_file_win(temp, final_path) {
+            Ok(()) => Ok(()),
+            Err(err) => match err.raw_os_error() {
+                Some(80 | 183) => Err(DownloadError::DestinationExists(final_path.to_path_buf())),
+                Some(17) => finalize_copy_new(temp, final_path),
+                _ => Err(err.into()),
+            },
         }
     }
     #[cfg(not(windows))]

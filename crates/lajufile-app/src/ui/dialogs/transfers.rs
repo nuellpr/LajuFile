@@ -66,12 +66,16 @@ pub fn progress_dialog(
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
-                        super::super::icons::draw_file_icon(
+                        let (icon_rect, _) =
+                            ui.allocate_exact_size(Vec2::splat(38.0), Sense::hover());
+                        super::super::icons::paint_download_icon(
                             ui,
+                            icon_rect,
+                            &download.save_path,
                             &download.file_name,
                             download.category,
                             download.kind == "video",
-                            38.0,
+                            download.status == DownloadStatus::Done,
                         );
                         ui.add_space(10.0);
                         ui.vertical(|ui| {
@@ -626,12 +630,16 @@ pub fn properties_dialog(
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
-                        super::super::icons::draw_file_icon(
+                        let (icon_rect, _) =
+                            ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
+                        super::super::icons::paint_download_icon(
                             ui,
+                            icon_rect,
+                            &download.save_path,
                             &download.file_name,
                             download.category,
                             download.kind == "video",
-                            40.0,
+                            download.status == DownloadStatus::Done,
                         );
                         ui.add_space(12.0);
                         ui.vertical(|ui| {
@@ -1212,12 +1220,16 @@ pub fn complete_dialog(
                     ui.set_width(ui.available_width());
                     settings_card(ui, &sp, |ui| {
                         ui.horizontal(|ui| {
-                            super::super::icons::draw_file_icon(
+                            let (icon_rect, _) =
+                                ui.allocate_exact_size(Vec2::splat(46.0), Sense::hover());
+                            super::super::icons::paint_download_icon(
                                 ui,
+                                icon_rect,
+                                &download.save_path,
                                 &download.file_name,
                                 download.category,
                                 download.kind == "video",
-                                46.0,
+                                download.status == DownloadStatus::Done,
                             );
                             ui.add_space(12.0);
                             ui.vertical(|ui| {

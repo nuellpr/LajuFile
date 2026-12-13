@@ -12,13 +12,14 @@ use lajufile_core::store::{Download, DownloadStatus};
 use super::{Action, Filter, SortOrder, matches_search};
 use crate::app::LajuFileApp;
 use crate::bridge::BridgeState;
-use chrome::{draw_menu_bar, draw_sidebar, draw_toolbar};
+use chrome::{draw_floating_actions, draw_menu_bar, draw_sidebar};
 use table::{draw_table, progress_fraction};
 
 pub(super) struct Palette {
     pub(super) window: Color32,
-    pub(super) bar: Color32,
+    pub(super) canvas: Color32,
     pub(super) sidebar: Color32,
+    pub(super) sidebar_card: Color32,
     pub(super) surface: Color32,
     pub(super) surface_alt: Color32,
     pub(super) border: Color32,
@@ -26,67 +27,74 @@ pub(super) struct Palette {
     pub(super) muted: Color32,
     pub(super) faint: Color32,
     pub(super) accent: Color32,
+    pub(super) cta: Color32,
+    pub(super) cta_text: Color32,
     pub(super) selected: Color32,
     pub(super) sky: Color32,
-    pub(super) blue: Color32,
-    pub(super) indigo: Color32,
     pub(super) emerald: Color32,
     pub(super) emerald_bright: Color32,
     pub(super) amber_bright: Color32,
     pub(super) red_bright: Color32,
     pub(super) track: Color32,
-    pub(super) track_ring: Color32,
-    pub(super) speed_bg: Color32,
 }
 
 impl Palette {
+    pub(super) fn accent_text(&self) -> Color32 {
+        let luma = self.accent.r() as u32 * 299
+            + self.accent.g() as u32 * 587
+            + self.accent.b() as u32 * 114;
+        if luma > 150_000 {
+            Color32::from_rgb(0x0B, 0x16, 0x1B)
+        } else {
+            Color32::WHITE
+        }
+    }
+
     fn for_theme(theme: &Theme) -> Self {
         match theme {
             Theme::Light => Self {
-                window: Color32::from_rgb(0xF6, 0xF8, 0xFB),
-                bar: Color32::WHITE,
-                sidebar: Color32::from_rgb(0xEF, 0xF3, 0xF8),
-                surface: Color32::WHITE,
-                surface_alt: Color32::from_rgb(0xF1, 0xF5, 0xF9),
-                border: Color32::from_rgb(0xDC, 0xE4, 0xEE),
-                text: Color32::from_rgb(0x0F, 0x17, 0x2A),
-                muted: Color32::from_rgb(0x64, 0x74, 0x8B),
-                faint: Color32::from_rgb(0x94, 0xA3, 0xB8),
-                accent: Color32::from_rgb(0x1D, 0x63, 0xED),
-                selected: Color32::from_rgb(0xE8, 0xF0, 0xFE),
-                sky: Color32::from_rgb(0x02, 0x84, 0xC7),
-                blue: Color32::from_rgb(0x25, 0x63, 0xEB),
-                indigo: Color32::from_rgb(0x4F, 0x46, 0xE5),
+                window: Color32::from_rgb(0xDF, 0xEC, 0xEF),
+                canvas: Color32::WHITE,
+                sidebar: Color32::from_rgb(0xDF, 0xEC, 0xEF),
+                sidebar_card: Color32::from_rgb(0xCF, 0xE3, 0xE8),
+                surface: Color32::from_rgb(0xF7, 0xFA, 0xFB),
+                surface_alt: Color32::from_rgb(0xEC, 0xF4, 0xF6),
+                border: Color32::from_rgb(0xC6, 0xDC, 0xE2),
+                text: Color32::from_rgb(0x0F, 0x1F, 0x26),
+                muted: Color32::from_rgb(0x52, 0x6F, 0x7C),
+                faint: Color32::from_rgb(0x7D, 0x97, 0xA3),
+                accent: Color32::from_rgb(0x0D, 0x94, 0x88),
+                cta: Color32::from_rgb(0xEA, 0x7A, 0x3F),
+                cta_text: Color32::WHITE,
+                selected: Color32::from_rgb(0xE1, 0xF4, 0xF2),
+                sky: Color32::from_rgb(0x0E, 0xA5, 0xE9),
                 emerald: Color32::from_rgb(0x05, 0x96, 0x69),
                 emerald_bright: Color32::from_rgb(0x05, 0x96, 0x69),
                 amber_bright: Color32::from_rgb(0xD9, 0x77, 0x06),
                 red_bright: Color32::from_rgb(0xDC, 0x26, 0x26),
-                track: Color32::from_rgb(0xE2, 0xE8, 0xF0),
-                track_ring: Color32::from_rgb(0xCB, 0xD5, 0xE1),
-                speed_bg: Color32::from_rgb(0xF1, 0xF5, 0xF9),
+                track: Color32::from_rgb(0xDF, 0xEA, 0xED),
             },
             Theme::Dark => Self {
-                window: Color32::from_rgb(0x0B, 0x0F, 0x17),
-                bar: Color32::from_rgb(0x10, 0x16, 0x22),
-                sidebar: Color32::from_rgb(0x0E, 0x14, 0x1F),
-                surface: Color32::from_rgb(0x13, 0x1B, 0x29),
-                surface_alt: Color32::from_rgb(0x18, 0x22, 0x34),
-                border: Color32::from_rgb(0x23, 0x30, 0x44),
-                text: Color32::from_rgb(0xEB, 0xF1, 0xF8),
-                muted: Color32::from_rgb(0x8E, 0xA0, 0xB8),
-                faint: Color32::from_rgb(0x64, 0x74, 0x8B),
-                accent: Color32::from_rgb(0x3B, 0x82, 0xF6),
-                selected: Color32::from_rgb(0x14, 0x26, 0x42),
+                window: Color32::from_rgb(0x0D, 0x20, 0x27),
+                canvas: Color32::from_rgb(0x10, 0x16, 0x1D),
+                sidebar: Color32::from_rgb(0x0D, 0x20, 0x27),
+                sidebar_card: Color32::from_rgb(0x13, 0x2B, 0x34),
+                surface: Color32::from_rgb(0x15, 0x1D, 0x26),
+                surface_alt: Color32::from_rgb(0x1B, 0x25, 0x30),
+                border: Color32::from_rgb(0x22, 0x35, 0x40),
+                text: Color32::from_rgb(0xEF, 0xF6, 0xF8),
+                muted: Color32::from_rgb(0x82, 0x9C, 0xA8),
+                faint: Color32::from_rgb(0x57, 0x70, 0x7D),
+                accent: Color32::from_rgb(0x2D, 0xD4, 0xBF),
+                cta: Color32::from_rgb(0xF7, 0xA1, 0x6B),
+                cta_text: Color32::from_rgb(0x1B, 0x13, 0x0E),
+                selected: Color32::from_rgb(0x17, 0x33, 0x3D),
                 sky: Color32::from_rgb(0x38, 0xBD, 0xF8),
-                blue: Color32::from_rgb(0x25, 0x63, 0xEB),
-                indigo: Color32::from_rgb(0x63, 0x66, 0xF1),
                 emerald: Color32::from_rgb(0x10, 0xB9, 0x81),
                 emerald_bright: Color32::from_rgb(0x34, 0xD3, 0x99),
                 amber_bright: Color32::from_rgb(0xFB, 0xBF, 0x24),
                 red_bright: Color32::from_rgb(0xF8, 0x71, 0x71),
-                track: Color32::from_rgb(0x1B, 0x26, 0x3B),
-                track_ring: Color32::from_rgb(0x2F, 0x3E, 0x56),
-                speed_bg: Color32::from_rgb(0x0E, 0x16, 0x27),
+                track: Color32::from_rgb(0x1E, 0x2A, 0x36),
             },
         }
     }
@@ -125,36 +133,10 @@ pub fn draw(app: &mut LajuFileApp, ui: &mut egui::Ui) -> Vec<Action> {
         available_update.as_deref(),
         &mut actions,
     );
-    let visible_for_toolbar = visible_downloads(app, downloads);
-    draw_toolbar(
-        ui,
-        app.selected,
-        &app.selected_ids,
-        downloads,
-        &visible_for_toolbar,
-        (&lang, &palette),
-        &mut actions,
-    );
-
-    let speed_pill_clicked = egui::Panel::bottom("lajufile_status")
-        .exact_size(32.0)
-        .frame(
-            egui::Frame::new()
-                .fill(palette.bar)
-                .stroke(Stroke::new(1.0, palette.border))
-                .inner_margin(Margin::symmetric(12, 0)),
-        )
-        .show(ui, |ui| {
-            draw_status_bar(ui, app, snapshot.as_deref(), &lang, &palette)
-        })
-        .inner;
-
-    if app.show_speed_popover {
-        draw_speed_popover(ui.ctx(), app, speed_pill_clicked, &palette, &mut actions);
-    }
 
     let body_height = ui.available_height().max(100.0);
     let rtl = crate::i18n::is_rtl(&lang);
+    let mut speed_toggle_clicked = false;
     ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
         if rtl {
             let content_w = (ui.available_width() - 232.0).max(200.0);
@@ -163,7 +145,18 @@ pub fn draw(app: &mut LajuFileApp, ui: &mut egui::Ui) -> Vec<Action> {
                 Layout::top_down(Align::Min),
                 |ui| {
                     ui.set_min_height(body_height);
-                    draw_content(ui, app, downloads, speeds, &lang, &palette, &mut actions);
+                    if draw_content(
+                        ui,
+                        app,
+                        snapshot.as_deref(),
+                        downloads,
+                        speeds,
+                        &lang,
+                        &palette,
+                        &mut actions,
+                    ) {
+                        speed_toggle_clicked = true;
+                    }
                 },
             );
             ui.allocate_ui_with_layout(
@@ -171,7 +164,9 @@ pub fn draw(app: &mut LajuFileApp, ui: &mut egui::Ui) -> Vec<Action> {
                 Layout::top_down(Align::Min),
                 |ui| {
                     ui.set_min_height(body_height);
-                    draw_sidebar(ui, app, downloads, &palette);
+                    if draw_sidebar(ui, app, downloads, speeds, &lang, &palette, &mut actions) {
+                        speed_toggle_clicked = true;
+                    }
                 },
             );
         } else {
@@ -180,7 +175,9 @@ pub fn draw(app: &mut LajuFileApp, ui: &mut egui::Ui) -> Vec<Action> {
                 Layout::top_down(Align::Min),
                 |ui| {
                     ui.set_min_height(body_height);
-                    draw_sidebar(ui, app, downloads, &palette);
+                    if draw_sidebar(ui, app, downloads, speeds, &lang, &palette, &mut actions) {
+                        speed_toggle_clicked = true;
+                    }
                 },
             );
             ui.allocate_ui_with_layout(
@@ -188,11 +185,33 @@ pub fn draw(app: &mut LajuFileApp, ui: &mut egui::Ui) -> Vec<Action> {
                 Layout::top_down(Align::Min),
                 |ui| {
                     ui.set_min_height(body_height);
-                    draw_content(ui, app, downloads, speeds, &lang, &palette, &mut actions);
+                    if draw_content(
+                        ui,
+                        app,
+                        snapshot.as_deref(),
+                        downloads,
+                        speeds,
+                        &lang,
+                        &palette,
+                        &mut actions,
+                    ) {
+                        speed_toggle_clicked = true;
+                    }
                 },
             );
         }
     });
+
+    if app.show_speed_popover {
+        draw_speed_popover(
+            ui.ctx(),
+            app,
+            speed_toggle_clicked,
+            rtl,
+            &palette,
+            &mut actions,
+        );
+    }
 
     if let Some((text, at)) = &app.toast {
         if at.elapsed() < Duration::from_secs(4) {
@@ -237,127 +256,95 @@ pub(crate) fn visible_downloads<'a>(
     visible
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_content(
     ui: &mut egui::Ui,
     app: &mut LajuFileApp,
+    snapshot: Option<&crate::engine::Snapshot>,
     downloads: &[Download],
     speeds: &std::collections::HashMap<i64, u64>,
     lang: &str,
     palette: &Palette,
     actions: &mut Vec<Action>,
-) {
+) -> bool {
     let visible = visible_downloads(app, downloads);
-    let mut selected = app.selected_ids.clone();
-    if let Some(id) = app.selected {
+    let visible_ids: std::collections::HashSet<i64> = visible.iter().map(|d| d.id).collect();
+    let mut selected: std::collections::HashSet<i64> = app
+        .selected_ids
+        .iter()
+        .copied()
+        .filter(|id| visible_ids.contains(id))
+        .collect();
+    if let Some(id) = app.selected
+        && visible_ids.contains(&id)
+    {
         selected.insert(id);
     }
     let selected_count = selected.len();
     let is_dragging_file = ui.ctx().input(|input| !input.raw.hovered_files.is_empty());
+    let mut speed_pill_clicked = false;
+
+    let rtl = crate::i18n::is_rtl(lang);
+    let outer_margin = if rtl {
+        Margin {
+            left: 12,
+            right: 2,
+            top: 2,
+            bottom: 12,
+        }
+    } else {
+        Margin {
+            left: 2,
+            right: 12,
+            top: 2,
+            bottom: 12,
+        }
+    };
+    let canvas_stroke = if is_dragging_file {
+        Stroke::new(2.0, palette.accent)
+    } else {
+        Stroke::new(1.0, palette.border)
+    };
 
     egui::Frame::new()
         .fill(palette.window)
-        .inner_margin(Margin::symmetric(20, 16))
+        .inner_margin(outer_margin)
         .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.set_width(ui.available_width());
-                ui.label(
-                    RichText::new(crate::i18n::t_ctx(ui.ctx(), app.filter.label()).as_ref())
-                        .size(22.0)
-                        .strong()
-                        .color(palette.text),
-                );
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    draw_sort_dropdown(ui, &mut app.sort_order, palette);
-                    ui.add_space(8.0);
-                    draw_search_box(ui, app, palette);
-                });
-            });
-            ui.add_space(4.0);
-            let active_count = downloads
-                .iter()
-                .filter(|d| d.status == DownloadStatus::Downloading)
-                .count();
-            let finished_count = downloads
-                .iter()
-                .filter(|d| d.status == DownloadStatus::Done)
-                .count();
-            let total_speed: u64 = speeds.values().sum();
-            let speed_label = if total_speed > 0 {
-                format!("{}/s", crate::i18n::format_size_locale(total_speed, lang))
-            } else {
-                "Idle".to_string()
-            };
-            ui.horizontal(|ui| {
-                draw_metric_pill(
-                    ui,
-                    &format!("{} items", visible.len()),
-                    palette.muted,
-                    palette.surface_alt,
-                    palette.border,
-                );
-                ui.add_space(6.0);
-                draw_metric_pill(
-                    ui,
-                    &format!("{active_count} active"),
-                    if active_count > 0 {
-                        palette.accent
-                    } else {
-                        palette.muted
-                    },
-                    if active_count > 0 {
-                        palette.selected
-                    } else {
-                        palette.surface_alt
-                    },
-                    if active_count > 0 {
-                        palette.accent.gamma_multiply(0.35)
-                    } else {
-                        palette.border
-                    },
-                );
-                ui.add_space(6.0);
-                draw_metric_pill(
-                    ui,
-                    &speed_label,
-                    if total_speed > 0 {
-                        palette.emerald_bright
-                    } else {
-                        palette.muted
-                    },
-                    palette.surface_alt,
-                    if total_speed > 0 {
-                        palette.emerald.gamma_multiply(0.4)
-                    } else {
-                        palette.border
-                    },
-                );
-                ui.add_space(6.0);
-                draw_metric_pill(
-                    ui,
-                    &format!("{finished_count} completed"),
-                    palette.muted,
-                    palette.surface_alt,
-                    palette.border,
-                );
-            });
-            ui.add_space(12.0);
-
-            let card_stroke = if is_dragging_file {
-                Stroke::new(2.0, palette.accent)
-            } else {
-                Stroke::new(1.0, palette.border)
-            };
+            let panel_h = ui.available_height().max(120.0);
             egui::Frame::new()
-                .fill(palette.surface)
-                .stroke(card_stroke)
-                .corner_radius(10)
-                .inner_margin(Margin::symmetric(1, 2))
+                .fill(palette.canvas)
+                .stroke(canvas_stroke)
+                .corner_radius(16)
+                .inner_margin(Margin::symmetric(18, 14))
                 .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.set_min_height((panel_h - 28.0).max(100.0));
+
+                    // Top floating action bar: search & sort on left, quick actions on right
+                    ui.horizontal(|ui| {
+                        ui.set_width(ui.available_width());
+                        draw_search_box(ui, app, palette);
+                        ui.add_space(8.0);
+                        draw_sort_dropdown(ui, &mut app.sort_order, palette);
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            draw_floating_actions(ui, downloads, (lang, palette), actions);
+                        });
+                    });
+
+                    ui.add_space(12.0);
+                    let sep = ui
+                        .allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover())
+                        .0;
+                    ui.painter()
+                        .rect_filled(sep, 0.0, palette.border.gamma_multiply(0.75));
+                    ui.add_space(12.0);
+
                     if is_dragging_file {
                         egui::Frame::new()
                             .fill(palette.selected)
-                            .inner_margin(Margin::symmetric(12, 6))
+                            .stroke(Stroke::new(1.0, palette.accent.gamma_multiply(0.5)))
+                            .corner_radius(10)
+                            .inner_margin(Margin::symmetric(12, 8))
                             .show(ui, |ui| {
                                 ui.set_width(ui.available_width());
                                 ui.label(
@@ -369,45 +356,62 @@ fn draw_content(
                                     .color(palette.accent),
                                 );
                             });
+                        ui.add_space(8.0);
                     }
-                    if visible.is_empty() {
-                        draw_empty_table_state(ui, app, downloads.len(), palette, actions);
-                    } else {
-                        draw_table(
-                            ui,
-                            &visible,
-                            speeds,
-                            &selected,
-                            &mut app.sort_order,
-                            (lang, palette),
-                            actions,
-                        );
-                    }
-                });
 
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ui.set_width(ui.available_width());
-                let showing_text = if selected_count > 1 {
-                    format!(
-                        "Showing {} of {} downloads · {} selected",
-                        visible.len(),
-                        downloads.len(),
-                        selected_count
-                    )
-                } else {
-                    format!("Showing {} of {} downloads", visible.len(), downloads.len())
-                };
-                ui.label(RichText::new(showing_text).size(10.0).color(palette.faint));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(
-                        RichText::new("Last updated just now")
-                            .size(10.0)
-                            .color(palette.faint),
+                    // Main download cards area
+                    let list_h = (ui.available_height() - 38.0).max(100.0);
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(ui.available_width(), list_h),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            if visible.is_empty() {
+                                draw_empty_table_state(ui, app, downloads.len(), palette, actions);
+                            } else {
+                                draw_table(
+                                    ui,
+                                    &visible,
+                                    speeds,
+                                    &selected,
+                                    &mut app.sort_order,
+                                    (lang, palette),
+                                    actions,
+                                );
+                            }
+                        },
+                    );
+
+                    ui.add_space(6.0);
+                    let foot_sep = ui
+                        .allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover())
+                        .0;
+                    ui.painter()
+                        .rect_filled(foot_sep, 0.0, palette.border.gamma_multiply(0.65));
+                    ui.add_space(4.0);
+
+                    let showing_text = if selected_count > 1 {
+                        format!(
+                            "{} of {} · {} selected",
+                            visible.len(),
+                            downloads.len(),
+                            selected_count
+                        )
+                    } else {
+                        format!("{} of {}", visible.len(), downloads.len())
+                    };
+                    let footer_w = ui.available_width();
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(footer_w, 24.0),
+                        Layout::left_to_right(Align::Center),
+                        |ui| {
+                            if draw_status_bar(ui, app, snapshot, &showing_text, lang, palette) {
+                                speed_pill_clicked = true;
+                            }
+                        },
                     );
                 });
-            });
         });
+    speed_pill_clicked
 }
 
 fn draw_search_box(ui: &mut egui::Ui, app: &mut LajuFileApp, palette: &Palette) {
@@ -585,17 +589,6 @@ fn draw_sort_dropdown(ui: &mut egui::Ui, sort_order: &mut SortOrder, palette: &P
     ui.ctx().data_mut(|data| data.insert_temp(menu_id, is_open));
 }
 
-fn draw_metric_pill(ui: &mut egui::Ui, text: &str, fg: Color32, bg: Color32, border: Color32) {
-    egui::Frame::new()
-        .fill(bg)
-        .stroke(Stroke::new(1.0, border))
-        .corner_radius(12)
-        .inner_margin(Margin::symmetric(9, 3))
-        .show(ui, |ui| {
-            ui.label(RichText::new(text).size(10.5).strong().color(fg));
-        });
-}
-
 fn draw_empty_table_state(
     ui: &mut egui::Ui,
     app: &mut LajuFileApp,
@@ -603,7 +596,7 @@ fn draw_empty_table_state(
     palette: &Palette,
     actions: &mut Vec<Action>,
 ) {
-    let h = (ui.available_height() - 34.0).max(240.0);
+    let h = ui.available_height().max(100.0);
     ui.allocate_ui_with_layout(
         Vec2::new(ui.available_width(), h),
         Layout::top_down(Align::Center),
@@ -647,7 +640,7 @@ fn draw_empty_table_state(
                     RichText::new("Clear search")
                         .size(12.0)
                         .strong()
-                        .color(Color32::WHITE),
+                        .color(palette.accent_text()),
                 )
                 .fill(palette.accent)
                 .corner_radius(8)
@@ -664,7 +657,7 @@ fn draw_empty_table_state(
                     RichText::new("Show All downloads")
                         .size(12.0)
                         .strong()
-                        .color(Color32::WHITE),
+                        .color(palette.accent_text()),
                 )
                 .fill(palette.accent)
                 .corner_radius(8)
@@ -677,41 +670,45 @@ fn draw_empty_table_state(
                     app.filter = Filter::All;
                 }
             } else {
-                ui.horizontal(|ui| {
-                    let add_btn = egui::Button::new(
-                        RichText::new("+ Add URL (Ctrl+N)")
-                            .size(12.5)
-                            .strong()
-                            .color(Color32::WHITE),
-                    )
-                    .fill(palette.accent)
-                    .corner_radius(8)
-                    .min_size(Vec2::new(150.0, 36.0));
-                    if ui
-                        .add(add_btn)
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .clicked()
-                    {
-                        actions.push(Action::OpenAdd);
-                    }
-                    ui.add_space(10.0);
-                    let batch_btn = egui::Button::new(
-                        RichText::new("Batch download")
-                            .size(12.5)
-                            .color(palette.text),
-                    )
-                    .fill(palette.surface_alt)
-                    .stroke(Stroke::new(1.0, palette.border))
-                    .corner_radius(8)
-                    .min_size(Vec2::new(130.0, 36.0));
-                    if ui
-                        .add(batch_btn)
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .clicked()
-                    {
-                        actions.push(Action::OpenBatch);
-                    }
-                });
+                ui.allocate_ui_with_layout(
+                    Vec2::new(296.0, 38.0),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        let add_btn = egui::Button::new(
+                            RichText::new("+ Add URL (Ctrl+N)")
+                                .size(12.5)
+                                .strong()
+                                .color(palette.cta_text),
+                        )
+                        .fill(palette.cta)
+                        .corner_radius(10)
+                        .min_size(Vec2::new(156.0, 38.0));
+                        if ui
+                            .add(add_btn)
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                        {
+                            actions.push(Action::OpenAdd);
+                        }
+                        ui.add_space(10.0);
+                        let batch_btn = egui::Button::new(
+                            RichText::new("Batch download")
+                                .size(12.5)
+                                .color(palette.text),
+                        )
+                        .fill(palette.surface_alt)
+                        .stroke(Stroke::new(1.0, palette.border))
+                        .corner_radius(8)
+                        .min_size(Vec2::new(130.0, 36.0));
+                        if ui
+                            .add(batch_btn)
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                        {
+                            actions.push(Action::OpenBatch);
+                        }
+                    },
+                );
             }
         },
     );
@@ -733,6 +730,7 @@ fn draw_status_bar(
     ui: &mut egui::Ui,
     app: &mut LajuFileApp,
     snapshot: Option<&crate::engine::Snapshot>,
+    showing_text: &str,
     lang: &str,
     palette: &Palette,
 ) -> bool {
@@ -789,8 +787,14 @@ fn draw_status_bar(
     };
 
     ui.set_width(ui.available_width());
-    ui.set_height(ui.available_height());
     ui.horizontal_centered(|ui| {
+        ui.label(RichText::new(showing_text).size(10.5).color(palette.faint));
+        ui.add_space(10.0);
+        let div0 = ui
+            .allocate_exact_size(Vec2::new(1.0, 12.0), Sense::hover())
+            .0;
+        ui.painter().rect_filled(div0, 0.0, palette.border);
+        ui.add_space(10.0);
         ui.label(
             RichText::new(format!("{active} active · {queued} queued · {speed_text}"))
                 .size(10.5)
@@ -902,6 +906,7 @@ fn draw_speed_popover(
     ctx: &egui::Context,
     app: &mut LajuFileApp,
     toggled_this_frame: bool,
+    rtl: bool,
     palette: &Palette,
     actions: &mut Vec<Action>,
 ) {
@@ -910,9 +915,14 @@ fn draw_speed_popover(
         .as_ref()
         .map(|s| s.settings.global_speed_limit_kbps)
         .unwrap_or(0);
+    let (anchor, offset) = if rtl {
+        (Align2::RIGHT_BOTTOM, Vec2::new(-172.0, -40.0))
+    } else {
+        (Align2::LEFT_BOTTOM, Vec2::new(172.0, -40.0))
+    };
     let area_res = egui::Area::new(egui::Id::unique("lajufile_speed_limiter_popover"))
         .order(egui::Order::Foreground)
-        .anchor(Align2::LEFT_BOTTOM, Vec2::new(172.0, -40.0))
+        .anchor(anchor, offset)
         .show(ctx, |ui| {
             egui::Frame::new()
                 .fill(palette.surface)
@@ -958,13 +968,13 @@ fn draw_speed_popover(
                         ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
                         for &(kbps, label) in PRESETS {
                             let active = current_kbps == kbps;
-                            let btn = egui::Button::new(
-                                RichText::new(label).size(11.0).color(if active {
-                                    Color32::WHITE
+                            let btn = egui::Button::new(RichText::new(label).size(11.0).color(
+                                if active {
+                                    palette.accent_text()
                                 } else {
                                     palette.text
-                                }),
-                            )
+                                },
+                            ))
                             .fill(if active {
                                 palette.accent
                             } else {

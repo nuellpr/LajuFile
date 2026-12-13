@@ -424,7 +424,14 @@ fn main() -> ExitCode {
         };
     }
 
-    let uninstall_mode = args.iter().any(|a| a == "--uninstall");
+    let invoked_as_uninstaller = std::env::current_exe()
+        .ok()
+        .and_then(|p| {
+            p.file_stem()
+                .map(|s| s.to_string_lossy().eq_ignore_ascii_case("uninstall"))
+        })
+        .unwrap_or(false);
+    let uninstall_mode = invoked_as_uninstaller || args.iter().any(|a| a == "--uninstall");
     let silent = args.iter().any(|a| a == "--silent");
     let relaunch = args.iter().any(|a| a == "--relaunch");
     let install_dir = parse_arg_value(&args, "--dir")

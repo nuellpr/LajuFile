@@ -173,6 +173,15 @@ impl SplitCoordinator {
     }
 }
 
+fn strong_if_range(value: Option<&str>) -> Option<&str> {
+    let trimmed = value?.trim();
+    if trimmed.is_empty() || trimmed.starts_with("W/") {
+        None
+    } else {
+        Some(trimmed)
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum SegmentedError {
     #[error(transparent)]
@@ -335,10 +344,7 @@ where
     let needed = additional_disk_space_needed(spec.size, initial_done, &spec.temp_path);
     crate::download::ensure_disk_space(&spec.temp_path, needed)?;
 
-    let has_strong_if_range = spec
-        .if_range
-        .as_deref()
-        .is_some_and(|value| !value.trim_start().starts_with("W/"));
+    let has_strong_if_range = strong_if_range(spec.if_range.as_deref()).is_some();
 
     if initial_done > 0
         && !has_strong_if_range
@@ -421,6 +427,11 @@ where
                     let mut guard = coordinator
                         .lock()
                         .expect("split coordinator mutex poisoned");
+                    // Serialize snapshot + on_split against on_progress so a donor's newer
+                    // progress update cannot be overwritten by a stale split snapshot.
+                    let _progress_guard = on_progress
+                        .lock()
+                        .expect("progress callback mutex poisoned");
                     let Some((next_work, snapshot)) = guard.finish_and_steal(finished_idx) else {
                         break;
                     };
@@ -703,9 +714,7 @@ where
     let mut request = client
         .get(url.clone())
         .header(RANGE, format!("bytes={expected_start}-{requested_end}"));
-    if let Some(value) = if_range
-        && !value.trim_start().starts_with("W/")
-    {
+    if let Some(value) = strong_if_range(if_range) {
         request = request.header(IF_RANGE, value);
     }
     let response = apply_headers(request, options)

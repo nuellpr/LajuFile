@@ -312,12 +312,17 @@ pub(super) fn ytdlp_listing(
     referrer: Option<&str>,
     proxy: Option<&str>,
 ) -> Result<VideoListing, String> {
+    let validated = super::ssrf::validate_ytdlp_url(url, proxy)?;
+    let url = validated.as_str();
     let cookie_file = cookie.and_then(|c| TempCookieFile::from_netscape_in(c, data_dir));
     let js_runtime = tools::js_runtime_arg(dir);
     let mut command = std::process::Command::new(tools::tool_path(dir, tools::YTDLP));
-    command
-        .current_dir(ytdlp_work_dir(None))
-        .args(["--no-playlist", "-J"]);
+    command.current_dir(ytdlp_work_dir(None)).args([
+        "--no-playlist",
+        "--extractor-args",
+        "youtube:skip=translated_subs",
+        "-J",
+    ]);
     if let Some(proxy_url) = lajufile_core::http::validate_proxy_url(proxy.unwrap_or(""))? {
         command.args(["--proxy", &proxy_url]);
     }
@@ -345,6 +350,8 @@ pub(super) fn ytdlp_playlist_urls(
     url: &str,
     proxy: Option<&str>,
 ) -> Result<Vec<String>, String> {
+    let validated = super::ssrf::validate_ytdlp_url(url, proxy)?;
+    let url = validated.as_str();
     let js_runtime = tools::js_runtime_arg(dir);
     let mut command = std::process::Command::new(tools::tool_path(dir, tools::YTDLP));
     command.current_dir(ytdlp_work_dir(None)).args([
@@ -412,7 +419,7 @@ fn run_ytdlp_json(
 }
 
 fn read_all<R: Read + Send + 'static>(reader: Option<R>) -> thread::JoinHandle<Vec<u8>> {
-    const MAX_YTDLP_OUTPUT_BYTES: u64 = 8 * 1024 * 1024;
+    const MAX_YTDLP_OUTPUT_BYTES: u64 = 32 * 1024 * 1024;
     thread::spawn(move || {
         let mut buffer = Vec::new();
         if let Some(reader) = reader {
@@ -446,6 +453,8 @@ pub(super) fn video_args(
 ) -> Vec<OsString> {
     let spec = parse_video_spec(selector);
     let mut args: Vec<OsString> = vec!["--no-playlist".into(), "--newline".into()];
+    #[cfg(windows)]
+    args.push("--windows-filenames".into());
     match spec.mode {
         VideoMode::AudioMp3 => {
             args.extend(["-x".into(), "--audio-format".into(), "mp3".into()]);
@@ -470,7 +479,7 @@ pub(super) fn video_args(
                 "mp4".into(),
                 // Prefer native H.264 MP4 + AAC M4A so ffmpeg stream-copies losslessly without re-encoding.
                 "-S".into(),
-                "ext:mp4:m4a,vcodec:h264,acodec:aac".into(),
+                "res,fps,ext:mp4:m4a,vcodec:h264,acodec:aac".into(),
             ]);
         }
     }
@@ -515,12 +524,11 @@ pub(super) fn video_args(
         ]);
     }
     args.extend([
-        // Balance DASH/HLS fragment concurrency against YouTube throttling, keep
-        // 10M HTTP chunks for single-stream throttling, and throttle stdout progress lines.
+        // Use 8 concurrent fragment workers without forcing --http-chunk-size (which
+        // triggers YouTube CDN throttling on modern SABR/DASH streams), and throttle
+        // stdout progress lines.
         "-N".into(),
-        "4".into(),
-        "--http-chunk-size".into(),
-        "10M".into(),
+        "8".into(),
         "--buffer-size".into(),
         "64K".into(),
         "--progress-delta".into(),
@@ -851,7 +859,7 @@ mod tests {
         );
         assert_eq!(
             args[args.iter().position(|a| a == "-S").unwrap() + 1],
-            "ext:mp4:m4a,vcodec:h264,acodec:aac"
+            "res,fps,ext:mp4:m4a,vcodec:h264,acodec:aac"
         );
         assert!(!args.iter().any(|arg| arg == "--ppa"));
         assert_eq!(
@@ -868,8 +876,8 @@ mod tests {
         );
         assert!(!args.iter().any(|arg| arg == "--embed-subs"));
         assert!(!args.iter().any(|arg| arg == "--embed-chapters"));
-        assert_eq!(args[args.iter().position(|a| a == "-N").unwrap() + 1], "4");
-        assert!(args.iter().any(|arg| arg == "--http-chunk-size"));
+        assert_eq!(args[args.iter().position(|a| a == "-N").unwrap() + 1], "8");
+        assert!(!args.iter().any(|arg| arg == "--http-chunk-size"));
         assert_eq!(
             args[args.iter().position(|a| a == "--buffer-size").unwrap() + 1],
             "64K"

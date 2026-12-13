@@ -1156,6 +1156,9 @@ pub fn parse_tsv_catalog(raw: &str) -> HashMap<String, String> {
 }
 
 fn find_tsv_path(code: &str) -> Option<PathBuf> {
+    if code.is_empty() || code.contains(['/', '\\']) || code.contains("..") {
+        return None;
+    }
     let rel = PathBuf::from("i18n").join(format!("{code}.tsv"));
     let mut candidates = Vec::new();
     if let Ok(exe) = std::env::current_exe()
@@ -1255,6 +1258,11 @@ fn builtin_lookup(code: &str, en: &str) -> Option<&'static str> {
             "All downloads" => Some("Semua unduhan"),
             "Unfinished" => Some("Belum selesai"),
             "Finished" => Some("Selesai"),
+            "Images" => Some("Gambar"),
+            "Clear" => Some("Bersihkan"),
+            "Live Speed" => Some("Kecepatan Live"),
+            "Failed" => Some("Gagal"),
+            "Pause" => Some("Jeda"),
             "CATEGORIES" => Some("KATEGORI"),
             "Video" => Some("Video"),
             "Music" => Some("Musik"),

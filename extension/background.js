@@ -457,7 +457,8 @@ if (chrome.downloads.onDeterminingFilename) {
       let shouldCancel = false;
       try {
         const result = await capture(item, true);
-        shouldCancel = result.status === 201 || result.status === 409;
+        shouldCancel =
+          result.status === 201 || result.status === 409 || result.status === 204;
       } finally {
         if (shouldCancel) {
           await cancelAndErase(item.id);
@@ -485,7 +486,7 @@ chrome.downloads.onCreated.addListener((item) => {
     markHandled(id);
     await pauseItem(id);
     const result = await capture({ ...current, url }, true);
-    if (result.status === 201 || result.status === 409) {
+    if (result.status === 201 || result.status === 409 || result.status === 204) {
       await cancelAndErase(id);
     } else {
       await resumeItem(id);
@@ -723,18 +724,20 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   if (message.type === "intercept-link") {
     if (!fromPage || !isHttpUrl(senderUrl) || !isRemoteHttpUrl(message.url)) return false;
+    const sameSite = sameSiteHost(urlHost(senderUrl), urlHost(message.url));
     const safeReferrer = isHttpUrl(message.referrer) ? message.referrer : undefined;
     capture(
       {
         url: message.url,
         referrer: safeReferrer,
         filename: typeof message.filename === "string" ? message.filename : undefined,
+        skipCookies: !sameSite,
       },
       true,
     )
       .then((result) => {
-        if (result.status === 201 || result.status === 409) {
-          sendResponse({ captured: true, status: result.status });
+        if (result.status === 201 || result.status === 409 || result.status === 204) {
+          sendResponse({ captured: result.status !== 204, canceled: result.status === 204, status: result.status });
         } else {
           markBypass(message.url);
           sendResponse({ fallback: true, reason: result.reason || "error" });

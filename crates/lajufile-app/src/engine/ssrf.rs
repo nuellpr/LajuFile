@@ -14,6 +14,62 @@ pub(super) fn validate_http_url(raw: &str) -> Result<Url, String> {
     Ok(url)
 }
 
+/// Validates a URL before passing it to `yt-dlp`, including DNS resolution checks
+/// matching `SafeDnsResolver` (blocks metadata/reserved IPs and DNS rebinding from
+/// public domains to private/loopback addresses).
+// shortcut: yt-dlp follows HTTP redirects internally; upgrade by routing yt-dlp
+// through a local filtering proxy if redirect-hop SSRF enforcement is needed.
+pub(super) fn validate_ytdlp_url(raw: &str, proxy: Option<&str>) -> Result<Url, String> {
+    let url = validate_http_url(raw)?;
+    if proxy.is_some_and(|p| !p.trim().is_empty()) {
+        return Ok(url);
+    }
+    let Some(raw_host) = url.host_str() else {
+        return Err("URL is missing a host".to_string());
+    };
+    let host = raw_host.trim_start_matches('[').trim_end_matches(']');
+    let lower = host.trim_end_matches('.').to_ascii_lowercase();
+    let allow_non_public = host.parse::<std::net::IpAddr>().is_ok()
+        || lower == "localhost"
+        || lower.ends_with(".localhost")
+        || lower.ends_with(".local")
+        || lower.ends_with(".internal");
+    let port = url.port_or_known_default().unwrap_or(80);
+    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+        if lajufile_core::http::is_forbidden_ip(ip) || (!allow_non_public && !is_public_ip(ip)) {
+            return Err("refusing yt-dlp target whose IP is blocked or non-public".to_string());
+        }
+        return Ok(url);
+    }
+    let host_owned = host.to_string();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let res = std::net::ToSocketAddrs::to_socket_addrs(&(host_owned.as_str(), port))
+            .map(|iter| iter.map(|addr| addr.ip()).collect::<Vec<_>>());
+        let _ = tx.send(res);
+    });
+    match rx.recv_timeout(Duration::from_secs(5)) {
+        Ok(Ok(ips)) => {
+            for ip in ips {
+                if lajufile_core::http::is_forbidden_ip(ip)
+                    || (!allow_non_public && !is_public_ip(ip))
+                {
+                    return Err(
+                        "refusing yt-dlp target whose DNS resolves to a blocked or non-public IP"
+                            .to_string(),
+                    );
+                }
+            }
+        }
+        Ok(Err(_)) => {}
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            return Err("refusing yt-dlp target: DNS resolution timed out".to_string());
+        }
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {}
+    }
+    Ok(url)
+}
+
 pub(super) fn reject_self_bridge_url(url: &Url, bridge_port: u16) -> Result<(), String> {
     if bridge_port == 0 || url.port_or_known_default() != Some(bridge_port) {
         return Ok(());
@@ -71,7 +127,9 @@ async fn resolve_public_ips(url: &Url) -> Result<Vec<std::net::SocketAddr>, Stri
     validate_public_page_url(url)?;
     let host = url
         .host_str()
-        .ok_or_else(|| "Web page URL is missing a host".to_string())?;
+        .ok_or_else(|| "Web page URL is missing a host".to_string())?
+        .trim_start_matches('[')
+        .trim_end_matches(']');
     let port = url.port_or_known_default().unwrap_or(80);
     let resolved: Vec<std::net::SocketAddr> = tokio::net::lookup_host((host, port))
         .await
@@ -240,5 +298,9 @@ mod tests {
         assert!(reject_self_bridge_url(&mapped_self_bridge, 53841).is_err());
         let other_port = Url::parse("http://127.0.0.1:8080/file.bin").unwrap();
         assert!(reject_self_bridge_url(&other_port, 53841).is_ok());
+
+        assert!(validate_ytdlp_url("http://169.254.169.254/latest/meta-data/", None).is_err());
+        assert!(validate_ytdlp_url("http://[fd00:ec2::254]/latest/meta-data/", None).is_err());
+        assert!(validate_ytdlp_url("http://127.0.0.1:8080/video.mp4", None).is_ok());
     }
 }

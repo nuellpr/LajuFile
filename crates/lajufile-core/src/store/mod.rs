@@ -520,7 +520,8 @@ impl Store {
     }
 
     pub fn mark_done(&mut self, id: i64, completed_at: i64) -> Result<(), StoreError> {
-        let changed = self.conn.execute(
+        let tx = self.conn.transaction()?;
+        let changed = tx.execute(
             "UPDATE downloads
              SET status = 'done', completed_at = ?1,
                  downloaded = COALESCE(size, downloaded), error = NULL
@@ -530,6 +531,17 @@ impl Store {
         if changed == 0 {
             return Err(StoreError::NotFound(id));
         }
+        tx.execute(
+            "UPDATE segments
+             SET done = CASE
+                 WHEN end > start THEN (end - start + 1)
+                 WHEN end = start AND (SELECT size FROM downloads WHERE id = download_id) = 1 THEN 1
+                 ELSE done
+             END
+             WHERE download_id = ?1",
+            params![id],
+        )?;
+        tx.commit()?;
         Ok(())
     }
 

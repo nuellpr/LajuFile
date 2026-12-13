@@ -74,9 +74,15 @@ pub fn parse_virustotal_stats(body: &str) -> Result<ScanOutcome, String> {
         )))
     } else {
         let total = malicious + suspicious + undetected + harmless;
-        Ok(ScanOutcome::Clean(format!(
-            "VirusTotal clean (0/{total} detections)"
-        )))
+        if suspicious > 0 {
+            Ok(ScanOutcome::Clean(format!(
+                "VirusTotal clean (0/{total} malicious, {suspicious} suspicious)"
+            )))
+        } else {
+            Ok(ScanOutcome::Clean(format!(
+                "VirusTotal clean (0/{total} detections)"
+            )))
+        }
     }
 }
 

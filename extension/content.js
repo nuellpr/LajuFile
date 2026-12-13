@@ -1058,8 +1058,25 @@
   window.addEventListener("popstate", () => scheduleSync(true));
 
   if (document.documentElement) {
-    new MutationObserver(() => {
-      refreshShadowRoots(false);
+    new MutationObserver((mutations) => {
+      if (isCurrentSiteExcluded()) return;
+      let relevant = false;
+      for (const m of mutations) {
+        for (const node of m.addedNodes) {
+          if (node.nodeType !== 1) continue;
+          if (
+            node.tagName === "VIDEO" ||
+            node.shadowRoot ||
+            (typeof node.querySelector === "function" && node.querySelector("video"))
+          ) {
+            relevant = true;
+            break;
+          }
+        }
+        if (relevant) break;
+      }
+      if (!relevant && !isYouTubeWatchPage() && !document.querySelector("video")) return;
+      if (relevant) refreshShadowRoots(false);
       scheduleSync(false);
     }).observe(document.documentElement, {
       childList: true,

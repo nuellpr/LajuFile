@@ -444,8 +444,14 @@ pub fn install_tools_with_proxy(dir: &Path, proxy: Option<&str>) -> Result<(), S
 
         let found = find_file(&extract, FFMPEG).ok_or("ffmpeg not found in the archive")?;
         let ffmpeg = tool_path(dir, FFMPEG);
-        std::fs::copy(&found, &ffmpeg).map_err(|error| format!("copy ffmpeg: {error}"))?;
-        make_executable(&ffmpeg);
+        let ffmpeg_part = dir.join(format!("{FFMPEG}.part"));
+        std::fs::copy(&found, &ffmpeg_part).map_err(|error| format!("copy ffmpeg: {error}"))?;
+        make_executable(&ffmpeg_part);
+        let _ = std::fs::remove_file(&ffmpeg);
+        std::fs::rename(&ffmpeg_part, &ffmpeg).map_err(|error| {
+            let _ = std::fs::remove_file(&ffmpeg_part);
+            format!("install ffmpeg: {error}")
+        })?;
     }
 
     let mut deno_err = None;
@@ -457,14 +463,24 @@ pub fn install_tools_with_proxy(dir: &Path, proxy: Option<&str>) -> Result<(), S
         }
     }
 
+    let lock_path = dir.join("tools-lock.json");
+    let prev = std::fs::read_to_string(&lock_path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok());
+    let prev_str = |key: &str| {
+        prev.as_ref()
+            .and_then(|v| v.get(key))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string)
+    };
     let lock = serde_json::json!({
         "yt_dlp_sha256": ytdlp_sha,
-        "ffmpeg_sha256": ffmpeg_sha,
-        "deno_sha256": deno_sha,
+        "ffmpeg_sha256": ffmpeg_sha.or_else(|| prev_str("ffmpeg_sha256")),
+        "deno_sha256": deno_sha.or_else(|| prev_str("deno_sha256")),
         "updated_at_ms": lajufile_core::store::now_millis(),
     });
     let _ = std::fs::write(
-        dir.join("tools-lock.json"),
+        &lock_path,
         serde_json::to_string_pretty(&lock).unwrap_or_default(),
     );
 
@@ -536,8 +552,14 @@ fn install_deno(
 
     let found = find_file(&extract, DENO).ok_or("deno not found in the archive")?;
     let deno = tool_path(dir, DENO);
-    std::fs::copy(&found, &deno).map_err(|error| format!("copy deno: {error}"))?;
-    make_executable(&deno);
+    let deno_part = dir.join(format!("{DENO}.part"));
+    std::fs::copy(&found, &deno_part).map_err(|error| format!("copy deno: {error}"))?;
+    make_executable(&deno_part);
+    let _ = std::fs::remove_file(&deno);
+    std::fs::rename(&deno_part, &deno).map_err(|error| {
+        let _ = std::fs::remove_file(&deno_part);
+        format!("install deno: {error}")
+    })?;
     Ok(deno_sha)
 }
 

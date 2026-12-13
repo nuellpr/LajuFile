@@ -83,12 +83,17 @@ pub fn download_info_dialog(
                     // File overview hero card
                     settings_card(ui, &sp, |ui| {
                         ui.horizontal(|ui| {
-                            super::icons::draw_file_icon(
+                            let (icon_rect, _) =
+                                ui.allocate_exact_size(Vec2::splat(46.0), egui::Sense::hover());
+                            let preview_path = PathBuf::from(&draft.folder).join(&draft.file_name);
+                            super::icons::paint_download_icon(
                                 ui,
+                                icon_rect,
+                                &preview_path,
                                 &draft.file_name,
                                 draft.category,
                                 false,
-                                46.0,
+                                false,
                             );
                             ui.add_space(12.0);
                             ui.vertical(|ui| {

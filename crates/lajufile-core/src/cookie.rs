@@ -140,10 +140,13 @@ mod platform {
         drop(file);
 
         let link_res = std::fs::hard_link(&tmp_path, &key_path);
-        let _ = std::fs::remove_file(&tmp_path);
         match link_res {
-            Ok(()) => Ok(key),
+            Ok(()) => {
+                let _ = std::fs::remove_file(&tmp_path);
+                Ok(key)
+            }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                let _ = std::fs::remove_file(&tmp_path);
                 let bytes =
                     std::fs::read(&key_path).map_err(|err| CookieError::Dpapi(err.to_string()))?;
                 <[u8; 32]>::try_from(bytes.as_slice()).map_err(|_| {
@@ -153,7 +156,30 @@ mod platform {
                     ))
                 })
             }
-            Err(e) => Err(CookieError::Dpapi(e.to_string())),
+            Err(e)
+                if matches!(e.kind(), std::io::ErrorKind::Unsupported)
+                    || matches!(e.raw_os_error(), Some(1 | 95)) =>
+            {
+                // Filesystem lacks hard-link support (e.g. FAT32/exFAT/SMB/FUSE).
+                if let Ok(bytes) = std::fs::read(&key_path) {
+                    let _ = std::fs::remove_file(&tmp_path);
+                    return <[u8; 32]>::try_from(bytes.as_slice()).map_err(|_| {
+                        CookieError::Dpapi(format!(
+                            "invalid cookie key length in {} (expected 32 bytes)",
+                            key_path.display()
+                        ))
+                    });
+                }
+                std::fs::rename(&tmp_path, &key_path).map_err(|err| {
+                    let _ = std::fs::remove_file(&tmp_path);
+                    CookieError::Dpapi(err.to_string())
+                })?;
+                Ok(key)
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(&tmp_path);
+                Err(CookieError::Dpapi(e.to_string()))
+            }
         }
     }
 

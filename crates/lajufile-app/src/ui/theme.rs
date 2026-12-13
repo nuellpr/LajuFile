@@ -8,20 +8,20 @@ pub fn apply_theme(ctx: &egui::Context, theme: &Theme) {
 
     let (window, panel, accent, text, muted, border) = match theme {
         Theme::Light => (
-            egui::Color32::from_rgb(0xF6, 0xF8, 0xFB),
+            egui::Color32::from_rgb(0xDF, 0xEC, 0xEF),
             egui::Color32::WHITE,
-            egui::Color32::from_rgb(0x1D, 0x63, 0xED),
-            egui::Color32::from_rgb(0x0F, 0x17, 0x2A),
-            egui::Color32::from_rgb(0x64, 0x74, 0x8B),
-            egui::Color32::from_rgb(0xDC, 0xE4, 0xEE),
+            egui::Color32::from_rgb(0x0D, 0x94, 0x88),
+            egui::Color32::from_rgb(0x0F, 0x1F, 0x26),
+            egui::Color32::from_rgb(0x55, 0x71, 0x7E),
+            egui::Color32::from_rgb(0xC4, 0xDA, 0xE0),
         ),
         Theme::Dark => (
-            egui::Color32::from_rgb(0x0B, 0x0F, 0x17),
-            egui::Color32::from_rgb(0x13, 0x1B, 0x29),
-            egui::Color32::from_rgb(0x3B, 0x82, 0xF6),
-            egui::Color32::from_rgb(0xEB, 0xF1, 0xF8),
-            egui::Color32::from_rgb(0x8E, 0xA0, 0xB8),
-            egui::Color32::from_rgb(0x23, 0x30, 0x44),
+            egui::Color32::from_rgb(0x0D, 0x20, 0x27),
+            egui::Color32::from_rgb(0x11, 0x17, 0x1E),
+            egui::Color32::from_rgb(0x2D, 0xD4, 0xBF),
+            egui::Color32::from_rgb(0xEF, 0xF6, 0xF8),
+            egui::Color32::from_rgb(0x82, 0x9C, 0xA8),
+            egui::Color32::from_rgb(0x20, 0x36, 0x3F),
         ),
     };
 

@@ -43,6 +43,33 @@ use lajufile_core::store::{
     Category, Download, DownloadStatus, NewDownload, Segment, Store, StoreError, now_millis,
 };
 use lajufile_core::video::{DEFAULT_SELECTOR, VideoListing};
+
+/// Ensures `in_flight_post_tasks` is decremented even if a post-download worker panics.
+struct PanicEventGuard<F: FnOnce() -> Event> {
+    events: Sender<Event>,
+    fallback: Option<F>,
+}
+
+impl<F: FnOnce() -> Event> PanicEventGuard<F> {
+    fn new(events: Sender<Event>, fallback: F) -> Self {
+        Self {
+            events,
+            fallback: Some(fallback),
+        }
+    }
+
+    fn disarm(mut self) {
+        self.fallback = None;
+    }
+}
+
+impl<F: FnOnce() -> Event> Drop for PanicEventGuard<F> {
+    fn drop(&mut self) {
+        if let Some(build) = self.fallback.take() {
+            let _ = self.events.send(build());
+        }
+    }
+}
 use tokio::runtime::Runtime;
 use url::Url;
 
@@ -1006,6 +1033,13 @@ impl EngineState {
                             let path = outcome.final_path;
                             let events = self.events.clone();
                             thread::spawn(move || {
+                                let _guard = PanicEventGuard::new(events.clone(), move || {
+                                    Event::ChecksumVerified {
+                                        id,
+                                        status: "mismatch".to_string(),
+                                        error: Some("SHA-256 worker panicked".to_string()),
+                                    }
+                                });
                                 let (status, error) = match sha256_file(&path) {
                                     Ok(actual) if checksums_match(&expected, &actual) => {
                                         ("verified".to_string(), None)
@@ -1022,6 +1056,7 @@ impl EngineState {
                                         Some(format!("SHA-256 verification failed: {err}")),
                                     ),
                                 };
+                                _guard.disarm();
                                 let _ = events.send(Event::ChecksumVerified { id, status, error });
                             });
                         } else {
@@ -1060,6 +1095,9 @@ impl EngineState {
         let archive = path.to_path_buf();
         let events = self.events.clone();
         thread::spawn(move || {
+            let _guard = PanicEventGuard::new(events.clone(), || Event::Extracted {
+                message: "Auto-extract worker panicked".to_string(),
+            });
             let name = archive
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
@@ -1073,6 +1111,7 @@ impl EngineState {
                 ),
                 Err(err) => format!("Auto-extract skipped for {name}: {err}"),
             };
+            _guard.disarm();
             let _ = events.send(Event::Extracted { message });
         });
     }
@@ -1088,7 +1127,11 @@ impl EngineState {
             .then(|| self.settings.vt_api_key.trim().to_string());
         let events = self.events.clone();
         self.runtime.spawn(async move {
+            let _guard = PanicEventGuard::new(events.clone(), || Event::SecurityScanned {
+                message: "Security scan worker panicked".to_string(),
+            });
             let message = security_scan::scan_file_async(proxy_url, target, vt_key).await;
+            _guard.disarm();
             let _ = events.send(Event::SecurityScanned { message });
         });
     }

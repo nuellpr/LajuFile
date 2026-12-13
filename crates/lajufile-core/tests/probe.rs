@@ -140,3 +140,26 @@ async fn probe_rejects_multiple_content_encodings() {
         ProbeError::UnsupportedEncoding(value) if value == "gzip"
     ));
 }
+
+#[tokio::test]
+async fn probe_reports_http_status_before_content_encoding_on_error() {
+    use tokio::io::AsyncWriteExt;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        if let Ok((mut stream, _)) = listener.accept().await {
+            let mut buf = [0u8; 1024];
+            let _ = tokio::io::AsyncReadExt::read(&mut stream, &mut buf).await;
+            let _ = stream
+                .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Encoding: gzip\r\nContent-Length: 0\r\n\r\n")
+                .await;
+        }
+    });
+    let req = request(
+        &format!("http://{addr}"),
+        "/missing",
+        Duration::from_secs(5),
+    );
+    let error = probe(&client(), &req).await.unwrap_err();
+    assert!(matches!(error, ProbeError::Status(404)));
+}

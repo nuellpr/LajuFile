@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.0.6
+
+### Tampilan & Ikon Baru (Arc Studio)
+- **Redesign UI Arc Studio:** Tata letak *floating frame* modern untuk tema Dark & Light, sidebar dengan kategori lengkap (termasuk **Images**), *Live Speed* sparkline, kartu unduhan dengan area klik yang presisi, serta kontras teks aksen dan dukungan RTL yang dirapikan.
+- **Ikon Aplikasi Asli & Bendera Negara:** Ekstraksi ikon aplikasi/berkas asli Windows (`SHGetFileInfoW`) dengan *squircle tile* dan cache aman (memperbarui ikon `.exe`/`.msi` begitu unduhan selesai), ikon kategori/pengaturan baru, serta 66 bendera negara vektor pada dialog **Pilih bahasa**.
+
+### Unduhan Video, Ekstensi & Keamanan
+- **Perbaikan `yt-dlp` (Kecepatan, Kualitas 1080p+, Nama File):** Menghapus `--http-chunk-size 10M` dan menambahkan `-N 8` untuk kecepatan multi-fragmen penuh, memperbaiki prioritas sort `-S "res,fps,..."` agar pilihan 1080p tidak jatuh ke 360p, memotong titik berlebih di akhir stem nama file Windows, serta mencegah `[Errno 32] Broken pipe` lewat batas ukuran output & `--extractor-args youtube:skip=translated_subs`.
+- **Stabilitas Engine, Ekstensi & Keamanan:** Memperketat guard SSRF IPv6 & dual-record DNS dengan timeout resolusi 5 detik, instalasi atomik `ffmpeg`/`deno`, pembatalan `204` ekstensi tanpa fallback browser, optimasi `MutationObserver`, fallback `python3` ZIP di Linux saat `unzip` tidak tersedia, serta pembersihan paket MSIX Microsoft Store.
+
 ## v2.0.5
 
 ### Perbaikan Keamanan & Mesin Unduhan

@@ -221,7 +221,15 @@ pub fn normalize_domain_rule(raw: &str) -> String {
             .split(['/', '?', '#'])
             .next()
             .unwrap_or(without_scheme);
-        host_port.split(':').next().unwrap_or(host_port).to_string()
+        if let Some(rest) = host_port.strip_prefix('[') {
+            if let Some(end) = rest.find(']') {
+                format!("[{}]", &rest[..end])
+            } else {
+                host_port.to_string()
+            }
+        } else {
+            host_port.split(':').next().unwrap_or(host_port).to_string()
+        }
     };
     extracted
         .trim()
@@ -266,12 +274,7 @@ impl Settings {
         self.excluded_domains
             .split(|c: char| c.is_whitespace() || c == ',' || c == ';')
             .filter_map(|token| {
-                let clean = token
-                    .trim()
-                    .trim_start_matches("*.")
-                    .trim_start_matches('.')
-                    .trim_end_matches('.')
-                    .to_ascii_lowercase();
+                let clean = normalize_domain_rule(token);
                 (!clean.is_empty()).then_some(clean)
             })
             .any(|rule| host == rule || host.ends_with(&format!(".{rule}")))
@@ -824,5 +827,20 @@ mod tests {
         assert_eq!(merged.vt_api_key, "vt_secret");
         assert_eq!(merged.proxy_url, "http://alice:pass@127.0.0.1:8080");
         assert_eq!(merged.peak_speed_bps, 12_345_678);
+    }
+
+    #[test]
+    fn normalize_domain_rule_handles_ipv6_and_excluded_urls() {
+        assert_eq!(normalize_domain_rule("[::1]:8080"), "[::1]");
+        assert_eq!(
+            normalize_domain_rule("https://Example.COM/path?a=1"),
+            "example.com"
+        );
+        let s = Settings {
+            excluded_domains: "https://example.com/files, [::1]:8080".to_string(),
+            ..Settings::default()
+        };
+        assert!(s.is_domain_excluded("sub.example.com"));
+        assert!(s.is_domain_excluded("[::1]"));
     }
 }

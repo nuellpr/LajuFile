@@ -56,18 +56,15 @@ try {
         Invoke-AuthenticodeSign "$root\target\release\lajufile.exe" $signTool $PfxPath $PfxPassword $TimestampUrl
     }
 
-    $proc = Start-Process -FilePath "$root\target\release\lajufile-setup.exe" `
-        -ArgumentList @(
-            "--pack",
-            "--stub", "$root\target\release\lajufile-setup.exe",
-            "--app", "$root\target\release\lajufile.exe",
-            "--ext", "$root\extension",
-            "--license", "$root\LICENSE",
-            "--readme", "$root\README.md",
-            "--out", $outExe
-        ) `
-        -Wait -PassThru -NoNewWindow
-    if ($proc.ExitCode -ne 0) { throw "Installer pack failed with exit code $($proc.ExitCode)" }
+    & "$root\target\release\lajufile-setup.exe" `
+        --pack `
+        --stub "$root\target\release\lajufile-setup.exe" `
+        --app "$root\target\release\lajufile.exe" `
+        --ext "$root\extension" `
+        --license "$root\LICENSE" `
+        --readme "$root\README.md" `
+        --out $outExe
+    if ($LASTEXITCODE -ne 0) { throw "Installer pack failed with exit code $LASTEXITCODE" }
 
     if ($signTool) {
         Invoke-AuthenticodeSign $outExe $signTool $PfxPath $PfxPassword $TimestampUrl

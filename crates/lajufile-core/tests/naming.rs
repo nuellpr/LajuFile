@@ -14,6 +14,10 @@ fn sanitizes_windows_invalid_characters() {
 #[test]
 fn trims_trailing_dots_and_spaces_and_empty_becomes_download() {
     assert_eq!(sanitize_file_name("report.pdf... "), "report.pdf");
+    assert_eq!(
+        sanitize_file_name("radiants got toxic, so i walled....mp4"),
+        "radiants got toxic, so i walled.mp4"
+    );
     assert_eq!(sanitize_file_name("   "), "download");
 }
 

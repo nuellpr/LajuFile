@@ -312,12 +312,15 @@ async fn downloads(
             Json(json!({ "error": "bridge busy" })),
         )
     })?;
-    let request: BridgeAddRequest = serde_json::from_slice(&body).map_err(|_| invalid_body())?;
-    if let Some(selector) = request
+    let mut request: BridgeAddRequest =
+        serde_json::from_slice(&body).map_err(|_| invalid_body())?;
+    request.video_format = request
         .video_format
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    if let Some(selector) = request.video_format.as_deref()
         && !lajufile_core::video::is_valid_video_selector(selector)
     {
         return Err((
@@ -340,24 +343,27 @@ async fn video(
             Json(json!({ "error": "bridge busy" })),
         )
     })?;
-    let request: BridgeAddRequest = serde_json::from_slice(&body).map_err(|_| invalid_body())?;
+    let mut request: BridgeAddRequest =
+        serde_json::from_slice(&body).map_err(|_| invalid_body())?;
     let Some(selector) = request
         .video_format
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
+        .map(str::to_string)
     else {
         return Err((
             StatusCode::BAD_REQUEST,
             Json(json!({ "error": "video_format is required" })),
         ));
     };
-    if !lajufile_core::video::is_valid_video_selector(selector) {
+    if !lajufile_core::video::is_valid_video_selector(&selector) {
         return Err((
             StatusCode::BAD_REQUEST,
             Json(json!({ "error": "invalid video_format" })),
         ));
     }
+    request.video_format = Some(selector);
     queue_add(&state, request).await
 }
 

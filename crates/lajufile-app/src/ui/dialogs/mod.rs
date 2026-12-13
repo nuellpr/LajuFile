@@ -460,37 +460,37 @@ impl SettingsPalette {
     pub(crate) fn from_dark(dark: bool) -> Self {
         if dark {
             Self {
-                dialog_bg: Color32::from_rgb(0x14, 0x1A, 0x21),
-                nav_bg: Color32::from_rgb(0x11, 0x17, 0x1E),
-                card_bg: Color32::from_rgb(0x16, 0x1D, 0x26),
-                field_bg: Color32::from_rgb(0x0E, 0x13, 0x19),
-                border: Color32::from_rgb(0x26, 0x30, 0x3B),
-                text: Color32::from_rgb(0xE7, 0xED, 0xF5),
-                muted: Color32::from_rgb(0x94, 0xA3, 0xB8),
-                faint: Color32::from_rgb(0x64, 0x74, 0x8B),
-                accent: Color32::from_rgb(0x4C, 0x9A, 0xFF),
-                nav_selected: Color32::from_rgb(0x13, 0x26, 0x3D),
-                green: Color32::from_rgb(0x3D, 0xDC, 0x97),
-                amber: Color32::from_rgb(0xF5, 0xB4, 0x4A),
-                red: Color32::from_rgb(0xFF, 0x6B, 0x6B),
-                toggle_off: Color32::from_rgb(0x33, 0x41, 0x55),
+                dialog_bg: Color32::from_rgb(0x10, 0x16, 0x1D),
+                nav_bg: Color32::from_rgb(0x0D, 0x20, 0x27),
+                card_bg: Color32::from_rgb(0x15, 0x1D, 0x26),
+                field_bg: Color32::from_rgb(0x0C, 0x12, 0x18),
+                border: Color32::from_rgb(0x22, 0x35, 0x40),
+                text: Color32::from_rgb(0xEF, 0xF6, 0xF8),
+                muted: Color32::from_rgb(0x82, 0x9C, 0xA8),
+                faint: Color32::from_rgb(0x57, 0x70, 0x7D),
+                accent: Color32::from_rgb(0x2D, 0xD4, 0xBF),
+                nav_selected: Color32::from_rgb(0x17, 0x33, 0x3D),
+                green: Color32::from_rgb(0x34, 0xD3, 0x99),
+                amber: Color32::from_rgb(0xF7, 0xA1, 0x6B),
+                red: Color32::from_rgb(0xF8, 0x71, 0x71),
+                toggle_off: Color32::from_rgb(0x27, 0x3B, 0x46),
             }
         } else {
             Self {
                 dialog_bg: Color32::WHITE,
-                nav_bg: Color32::from_rgb(0xF8, 0xFA, 0xFC),
-                card_bg: Color32::WHITE,
-                field_bg: Color32::from_rgb(0xF8, 0xFA, 0xFC),
-                border: Color32::from_rgb(0xE1, 0xE7, 0xEF),
-                text: Color32::from_rgb(0x18, 0x21, 0x2B),
-                muted: Color32::from_rgb(0x66, 0x70, 0x85),
-                faint: Color32::from_rgb(0x98, 0xA2, 0xB3),
-                accent: Color32::from_rgb(0x0B, 0x6B, 0xCB),
-                nav_selected: Color32::from_rgb(0xE8, 0xF1, 0xFE),
-                green: Color32::from_rgb(0x17, 0x93, 0x6A),
-                amber: Color32::from_rgb(0xD9, 0x77, 0x06),
-                red: Color32::from_rgb(0xC2, 0x41, 0x3A),
-                toggle_off: Color32::from_rgb(0xCB, 0xD5, 0xE1),
+                nav_bg: Color32::from_rgb(0xDF, 0xEC, 0xEF),
+                card_bg: Color32::from_rgb(0xF7, 0xFA, 0xFB),
+                field_bg: Color32::from_rgb(0xF3, 0xF8, 0xF9),
+                border: Color32::from_rgb(0xC6, 0xDC, 0xE2),
+                text: Color32::from_rgb(0x0F, 0x1F, 0x26),
+                muted: Color32::from_rgb(0x52, 0x6F, 0x7C),
+                faint: Color32::from_rgb(0x7D, 0x97, 0xA3),
+                accent: Color32::from_rgb(0x0D, 0x94, 0x88),
+                nav_selected: Color32::from_rgb(0xE1, 0xF4, 0xF2),
+                green: Color32::from_rgb(0x05, 0x96, 0x69),
+                amber: Color32::from_rgb(0xEA, 0x7A, 0x3F),
+                red: Color32::from_rgb(0xDC, 0x26, 0x26),
+                toggle_off: Color32::from_rgb(0xC4, 0xD8, 0xDE),
             }
         }
     }
@@ -531,11 +531,17 @@ pub(crate) fn modal_header(ui: &mut Ui, title: &str, subtitle: &str, sp: &Settin
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.label(RichText::new(title).size(17.0).strong().color(sp.text));
-                    ui.add_space(2.0);
-                    ui.label(RichText::new(subtitle).size(11.0).color(sp.muted));
-                });
+                let text_w = (ui.available_width() - 40.0).max(160.0);
+                ui.allocate_ui_with_layout(
+                    Vec2::new(text_w, 36.0),
+                    Layout::top_down(Align::Min),
+                    |ui| {
+                        ui.set_max_width(text_w);
+                        ui.label(RichText::new(title).size(17.0).strong().color(sp.text));
+                        ui.add_space(2.0);
+                        ui.label(RichText::new(subtitle).size(11.0).color(sp.muted));
+                    },
+                );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let (close_rect, close_resp) =
                         ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
@@ -766,16 +772,28 @@ pub(super) fn segmented_options<T: Clone + PartialEq>(
     }
 }
 
-pub(super) fn paint_folder_icon(painter: &egui::Painter, rect: Rect, color: Color32) {
+pub(super) fn paint_folder_icon(painter: &egui::Painter, rect: Rect, _color: Color32) {
+    let tab_color = Color32::from_rgb(0xD9, 0x77, 0x06);
+    let body_color = Color32::from_rgb(0xF5, 0x9E, 0x0B);
     painter.rect_filled(
-        Rect::from_min_size(rect.min, Vec2::new(rect.width() * 0.45, 2.5)),
-        1.0,
-        color,
-    );
-    painter.rect_filled(
-        Rect::from_min_max(egui::pos2(rect.left(), rect.top() + 2.0), rect.max),
+        Rect::from_min_size(
+            rect.min,
+            Vec2::new(rect.width() * 0.46, rect.height() * 0.34),
+        ),
         1.5,
-        color,
+        tab_color,
+    );
+    let body = Rect::from_min_max(
+        egui::pos2(rect.left(), rect.top() + rect.height() * 0.22),
+        rect.max,
+    );
+    painter.rect_filled(body, 2.0, body_color);
+    painter.line_segment(
+        [
+            egui::pos2(body.left() + 1.5, body.top() + 1.0),
+            egui::pos2(body.right() - 1.5, body.top() + 1.0),
+        ],
+        Stroke::new(1.0, Color32::from_white_alpha(70)),
     );
 }
 
@@ -809,12 +827,20 @@ pub(crate) fn figma_button(
             egui::StrokeKind::Inside,
         );
     }
+    let primary_fg =
+        if (sp.accent.r() as u32 * 299 + sp.accent.g() as u32 * 587 + sp.accent.b() as u32 * 114)
+            > 150_000
+        {
+            Color32::from_rgb(0x0B, 0x16, 0x1B)
+        } else {
+            Color32::WHITE
+        };
     ui.painter().text(
         rect.center(),
         Align2::CENTER_CENTER,
         label,
         FontId::proportional(11.5),
-        if primary { Color32::WHITE } else { sp.text },
+        if primary { primary_fg } else { sp.text },
     );
     response.clicked()
 }
@@ -842,9 +868,12 @@ pub(super) fn non_empty(value: String) -> Option<String> {
 }
 
 pub(super) fn mask_token(token: &str) -> String {
-    if token.len() >= 8 {
-        format!("{}…{}", &token[..4], &token[token.len() - 4..])
-    } else if token.is_empty() {
+    let chars: Vec<char> = token.chars().collect();
+    if chars.len() >= 8 {
+        let head: String = chars[..4].iter().collect();
+        let tail: String = chars[chars.len() - 4..].iter().collect();
+        format!("{head}…{tail}")
+    } else if chars.is_empty() {
         "not generated".to_string()
     } else {
         "…".to_string()

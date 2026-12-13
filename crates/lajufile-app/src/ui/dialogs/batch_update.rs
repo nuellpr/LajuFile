@@ -408,7 +408,9 @@ pub fn update_dialog(
                             .strong()
                             .color(sp.accent),
                     );
-                    if let Some(size) = info.asset_size {
+                    if !crate::updater::is_msix_packaged()
+                        && let Some(size) = info.asset_size
+                    {
                         ui.label(
                             RichText::new(format!("Installer size: {}", format_size(size)))
                                 .size(11.5)

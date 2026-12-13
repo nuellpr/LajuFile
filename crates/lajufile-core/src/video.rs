@@ -460,6 +460,12 @@ pub fn parse_playlist_urls(json: &Value) -> Vec<String> {
                 && !crate::http::is_forbidden_download_url(&parsed))
             .then(|| parsed.to_string())
         };
+        let is_yt = entry
+            .get("ie_key")
+            .or_else(|| entry.get("extractor_key"))
+            .or_else(|| json.get("extractor_key"))
+            .and_then(Value::as_str)
+            .is_some_and(|k| k.to_ascii_lowercase().contains("youtube"));
         let candidate = entry
             .get("webpage_url")
             .and_then(Value::as_str)
@@ -468,7 +474,7 @@ pub fn parse_playlist_urls(json: &Value) -> Vec<String> {
                 let raw = entry.get("url").and_then(Value::as_str)?;
                 if let Some(u) = is_valid_http_url(raw) {
                     Some(u)
-                } else if is_youtube_video_id(raw) {
+                } else if is_yt && is_youtube_video_id(raw) {
                     Some(format!("https://www.youtube.com/watch?v={raw}"))
                 } else {
                     None
@@ -476,11 +482,6 @@ pub fn parse_playlist_urls(json: &Value) -> Vec<String> {
             })
             .or_else(|| {
                 let id = entry.get("id").and_then(Value::as_str)?;
-                let is_yt = entry
-                    .get("ie_key")
-                    .or_else(|| entry.get("extractor_key"))
-                    .and_then(Value::as_str)
-                    .is_some_and(|k| k.to_ascii_lowercase().contains("youtube"));
                 (is_yt && is_youtube_video_id(id))
                     .then(|| format!("https://www.youtube.com/watch?v={id}"))
             });
