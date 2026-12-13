@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.0.7
+
+### Unduhan Video (`yt-dlp`)
+- **Prioritas HLS `m3u8_native` untuk Video & Audio:** Menambahkan `proto:m3u8_native` pada urutan sort `-S` (`res,fps,proto:m3u8_native,ext:mp4:m4a,vcodec:h264,acodec:aac`) agar `yt-dlp` memprioritaskan stream HLS terfragmentasi untuk video 1080p H.264 maupun audio AAC, sehingga 8 koneksi paralel (`-N 8`) aktif penuh dan menghindari throttling CDN YouTube pada stream `https` tunggal (tetap fallback otomatis ke `https` jika situs/video tidak memiliki HLS).
+
 ## v2.0.6
 
 ### Tampilan & Ikon Baru (Arc Studio)

@@ -477,9 +477,10 @@ pub(super) fn video_args(
             args.extend([
                 "--merge-output-format".into(),
                 "mp4".into(),
-                // Prefer native H.264 MP4 + AAC M4A so ffmpeg stream-copies losslessly without re-encoding.
+                // Prefer native H.264 MP4 + AAC M4A (stream-copy without re-encoding) and
+                // m3u8_native over single-stream https (for both video & audio) so `-N 8` avoids YouTube CDN throttling.
                 "-S".into(),
-                "res,fps,ext:mp4:m4a,vcodec:h264,acodec:aac".into(),
+                "res,fps,proto:m3u8_native,ext:mp4:m4a,vcodec:h264,acodec:aac".into(),
             ]);
         }
     }
@@ -859,7 +860,7 @@ mod tests {
         );
         assert_eq!(
             args[args.iter().position(|a| a == "-S").unwrap() + 1],
-            "res,fps,ext:mp4:m4a,vcodec:h264,acodec:aac"
+            "res,fps,proto:m3u8_native,ext:mp4:m4a,vcodec:h264,acodec:aac"
         );
         assert!(!args.iter().any(|arg| arg == "--ppa"));
         assert_eq!(
